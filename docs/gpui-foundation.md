@@ -139,7 +139,7 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 - **選ぶ・写す・送る**：CodeView と同じ（ドラッグとシフトのクリック、⌘C / Ctrl+C、⌘A / Ctrl+A、`scroll_to_line`）。位置の行は差分の行の番号で、写すのは行の中身だけ（印と番号は入れない）。押したときの `UnifiedDiffEvent::Pressed` には、その行の base と head の行番号も入れます（定義へ飛ぶとき、どちらのファイルを引くかを決めるため）。行番号から行を引くのは `FileDiff::row_of_new`・`row_of_old`。
 - **hunk の溝**：`show_hunks(true)` で、4節の溝（チェックと `+` の sticky）を行番号の左に出します（既定は出さない。hunk-review の段1では使わず、段2で足す）。チェックを替えると `UnifiedDiffEvent::Viewed` が出ます。
 - **試作の DiffView**：残します。左右の差分（L8）と、1列｜左右の切り替え（L9）の見本と配置の検査がまだこれを使うためです。溝の層（`Gutter`）は UnifiedDiff と分け合う形にしました。左右を UnifiedDiff と同じ土台（呼び出し側が渡す `FileDiff`・色分け・選択）に寄せるのは、L8 を作るときにします。
-- **測った値**（aarch64-darwin、`lievre-gpui-gallery --page unified --measure`）：起動から最初の絵まで 0.32 秒（その起動の1回目だけ 1.05 秒）。そのうち差分の組み立てが 2 ms、base と head の色分けが 139〜140 ms。最初の絵の 0.5 秒あとの RSS は 136 MB で、CodeView のページ（同じ手元で 0.30 秒・131 MB）より 5 MB 多いだけです。
+- **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page unified --measure`）：起動から最初の絵まで 0.32〜0.37 秒（手元の release で、その起動の1回目だけ 1.05 秒）。そのうち差分の組み立てが 2〜3 ms、base と head の色分けが 147〜152 ms。最初の絵の 0.5 秒あとの RSS は 146 MB（`/usr/bin/time -l` の最大も 146 MB）で、同じときに測った CodeView のページ（0.25 秒・140 MB）より 6 MB 多いだけです。
 - **作っていないもの**：左右（L8）、横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作、選択が足した行・消した行に重なったときの地（T3。いまは字の下だけ `selected`）。
 
 ## 6. テーマと外観
