@@ -1,0 +1,21 @@
+[package]
+name = "lievre-gpui-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+
+# Only for --capture: flips this app's own appearance (NSApp.appearance), never the OS setting.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", optional = true }
+objc2-app-kit = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSApplication", "NSAppearance", "NSResponder"] }
+objc2-foundation = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSString"] }
+
+[features]
+default = []
+# Writes the window to PNG with Window::render_to_image (gpui's test-support).
+capture = ["gpui/test-support", "gpui_platform/test-support", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]

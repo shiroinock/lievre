@@ -1,0 +1,9 @@
+//! The renderer-free core, like @lievre/tui's src/core: colors, contrast, line boxes, themes
+//! and the Japanese line-break rules. Nothing here imports gpui, so the same answers can be
+//! checked in `cargo test` and reused by another renderer.
+pub mod color;
+pub mod diff;
+pub mod kinsoku;
+pub mod line;
+pub mod rules;
+pub mod theme;
