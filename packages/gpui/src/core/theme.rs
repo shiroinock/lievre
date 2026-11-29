@@ -1,5 +1,5 @@
 //! Themes (Paper / Ink) and schemes. A scheme is a value, not a constant baked into the
-//! components, so a scheme read from JSON later (#74) can be dropped in without changes.
+//! components, so a scheme read from JSON (core::schemes) is dropped in without changes.
 use crate::tokens::{self, Density, Palette, Scheme, Typography};
 
 /// The two themes. Paper is light, Ink is dark.
@@ -75,8 +75,8 @@ impl Theme {
     }
 }
 
-/// A built-in scheme by name. Reading `$XDG_CONFIG_HOME/lievre/schemes/<name>.json` comes after
-/// #74 is merged; until then only the schemes compiled in from schemes/*.json are known.
+/// A built-in scheme by name (compiled in from @lievre/tokens' schemes/*.json). To read a
+/// scheme the user chose, by name or path, use core::schemes.
 pub fn scheme(name: &str) -> Option<Scheme> {
     tokens::SCHEMES.iter().find(|s| s.name == name).cloned()
 }
@@ -94,7 +94,8 @@ mod tests {
 
     #[test]
     fn a_scheme_made_at_run_time_drops_in() {
-        // What a scheme read from JSON (#74) will do: nothing in Theme is tied to the built-ins.
+        // What a scheme read from JSON (core::schemes) does: nothing in Theme is tied to the
+        // built-ins.
         let mut mine = tokens::LIEVRE.clone();
         mine.name = String::from("mine").into();
         mine.paper.accent = crate::core::color::Color::rgba(0x123456ff);

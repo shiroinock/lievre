@@ -5,11 +5,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readContrastInputs, readGpuiInputs } from '../scripts/build-rust.mjs';
-import { checkScheme, LIEVRE, over, ratio, RULES } from '../scheme.mjs';
+import { checkScheme, LIEVRE, over, ratio, readScheme, refusal, RULES } from '../scheme.mjs';
 
 const tokens = JSON.parse(readFileSync(new URL('../tokens.json', import.meta.url), 'utf8'));
 const { samples, expected } = readContrastInputs();
 const schemes = [LIEVRE, ...readGpuiInputs().schemes, ...samples];
+// lievre-gpui's proposed colors, which it reads from a scheme like the others.
+const proposed = Object.keys(readGpuiInputs().proposed.paper);
 
 test('every sample gives what expected.json lists', () => {
   for (const scheme of schemes) {
@@ -56,4 +58,36 @@ test('a value that is not a hex color is an error, not NaN', () => {
 test('a translucent foreground is painted over the ground first, as in lievre-gpui', () => {
   assert.equal(over('#00000080', '#ffffff'), '#7f7f7f');
   assert.equal(ratio('#00000080', '#ffffff'), ratio('#7f7f7f', '#ffffff'));
+});
+
+test('every shape sample reads as fixtures/shape/expected.json lists', () => {
+  // lievre-gpui's core::schemes reads the same files (reads_the_samples_like_the_typescript_check).
+  const { files, expected: want } = readContrastInputs().shapes;
+  assert.deepEqual(files.map((f) => f.file).sort(), Object.keys(want.files).sort());
+  for (const { file, text } of files) {
+    const { scheme, errors, warnings } = readScheme(JSON.parse(text), { proposed });
+    assert.deepEqual(errors, want.files[file].errors, file);
+    if (!errors.length) {
+      assert.deepEqual(warnings, want.files[file].warnings, file);
+      assert.ok(scheme, file);
+    }
+  }
+});
+
+test('the built-in schemes read without a warning, and pass', () => {
+  for (const { file, text } of readGpuiInputs().files) {
+    const { scheme, errors, warnings } = readScheme(JSON.parse(text), { proposed });
+    assert.deepEqual([errors, warnings], [[], []], file);
+    assert.deepEqual(checkScheme(scheme).failures, [], file);
+  }
+});
+
+test('a refused scheme is one line', () => {
+  // The same line as core::schemes::refusal (a_failing_scheme_is_refused_in_one_line).
+  const too = samples.find((s) => s.name === 'slate-too-light');
+  const reasons = checkScheme(too).failures.map((f) => f.line);
+  assert.equal(
+    refusal('slate', reasons),
+    '配色 slate を使わない：paper focus / selected 2.92 < 3 ほか 3 件',
+  );
 });

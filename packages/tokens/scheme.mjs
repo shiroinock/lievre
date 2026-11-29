@@ -120,3 +120,108 @@ export function checkScheme(scheme) {
     failures: failed.map((r) => ({ line: failureLine(r), rule: r.rule })),
   };
 }
+
+/** The color token names, in tokens.json order. */
+export const NAMES = Object.keys(LIEVRE.paper);
+// Only overlay may be translucent: the rules measure the six opaque digits of a text color.
+const TRANSLUCENT = new Set(['overlay']);
+const OPAQUE = /^#[0-9a-f]{6}$/i;
+const NAME = /^[a-z][a-z0-9-]*$/;
+const isTable = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const shown = (v) => (v === undefined ? 'なし' : JSON.stringify(v));
+
+/**
+ * Reads a scheme file's parsed JSON the way the apps do (docs/color-scheme.md 1.3): `errors` are
+ * shape errors (the scheme is not used); otherwise `scheme` has every color, those left out filled
+ * from the default, and `warnings` say what was filled and which names were ignored. lievre-gpui's
+ * core::schemes gives the same lines (fixtures/shape/expected.json).
+ *
+ * `proposed` names colors a renderer has before they are in tokens.css (lievre-gpui's
+ * proposed/tokens.json): they are read and checked like the others, but not filled or reported
+ * when left out, the same as lievre-gpui does.
+ */
+export function readScheme(json, { proposed = [] } = {}) {
+  const known = [...NAMES, ...proposed.filter((n) => !NAMES.includes(n))];
+  if (!isTable(json)) return { errors: ['配色の JSON が表でない'], warnings: [] };
+  const errors = [];
+  const warnings = [];
+  if (typeof json.name !== 'string' || !NAME.test(json.name))
+    errors.push(`name ${shown(json.name)} は英小文字と - の名前でない`);
+  if (json.lievre !== 1) errors.push(`lievre ${shown(json.lievre)} は 1 でない`);
+  if (json.title !== undefined && typeof json.title !== 'string')
+    errors.push(`title ${shown(json.title)} は文字列でない`);
+  const filled = new Set();
+  const unknown = new Set();
+  const scheme = { name: json.name, title: json.title ?? json.name };
+  for (const mode of MODES) {
+    const given = json[mode];
+    if (!isTable(given)) {
+      errors.push(`${mode} ${given === undefined ? 'がない' : 'が表でない'}`);
+      continue;
+    }
+    for (const name of Object.keys(given)) if (!known.includes(name)) unknown.add(name);
+    const set = {};
+    for (const name of known) {
+      if (!(name in given)) {
+        if (!NAMES.includes(name)) continue;
+        filled.add(name);
+        set[name] = LIEVRE[mode][name];
+        continue;
+      }
+      const value = given[name];
+      if (typeof value !== 'string') {
+        errors.push(`${mode} ${name} の値 ${shown(value)} は文字列でない`);
+        continue;
+      }
+      const alias = ALIAS.exec(value)?.[1];
+      if (alias !== undefined && !known.includes(alias))
+        errors.push(`${mode} ${name} の別名の先 ${alias} は lievre のトークンにない`);
+      else if (alias === undefined && !(TRANSLUCENT.has(name) ? HEX : OPAQUE).test(value))
+        errors.push(
+          `${mode} ${name} の値 ${value} は ${TRANSLUCENT.has(name) ? '#rrggbb・#rrggbbaa' : '#rrggbb'}・var(--lv-…) のどれでもない`,
+        );
+      set[name] = value;
+    }
+    // Where each alias ends, once every name has a value: a loop, or a solid color that ends on a
+    // translucent one (text pointing at overlay), is an error.
+    for (const name of known) {
+      const alias = ALIAS.exec(set[name] ?? '')?.[1];
+      if (alias === undefined || !known.includes(alias)) continue;
+      const chain = [name];
+      let end = set[name];
+      for (let next = alias; next !== undefined; next = ALIAS.exec(end)?.[1]) {
+        if (chain.includes(next) || !known.includes(next)) break;
+        chain.push(next);
+        end = set[next] ?? '';
+      }
+      const last = ALIAS.exec(end)?.[1];
+      if (last !== undefined && chain.includes(last)) {
+        errors.push(`${mode} ${[...chain, last].join(' → ')} が輪になっている`);
+        continue;
+      }
+      // An alias to a bad value or an unknown name is already an error at that name.
+      if (!HEX.test(end)) continue;
+      if (!TRANSLUCENT.has(name) && !OPAQUE.test(end))
+        errors.push(
+          `${mode} ${name} の別名の先 ${alias} は透明度つきの ${end}。透明度つきは overlay だけ`,
+        );
+    }
+    scheme[mode] = set;
+  }
+  if (filled.size)
+    warnings.push(
+      `配色 ${json.name}：${NAMES.filter((n) => filled.has(n)).join('・')} を既定で補った`,
+    );
+  if (unknown.size)
+    warnings.push(`配色 ${json.name}：${[...unknown].sort().join('・')} は知らない名前`);
+  return errors.length ? { errors: [...new Set(errors)], warnings } : { scheme, errors, warnings };
+}
+
+/**
+ * The one line an app prints when it does not use a scheme (docs/color-scheme.md 2.2):
+ * `配色 slate を使わない：paper on-accent / accent 4.04 < 4.5 ほか 3 件`.
+ */
+export function refusal(name, reasons) {
+  const more = reasons.length > 1 ? ` ほか ${reasons.length - 1} 件` : '';
+  return `配色 ${name} を使わない：${reasons[0]}${more}`;
+}

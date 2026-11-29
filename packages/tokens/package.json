@@ -14,14 +14,16 @@
     "./scheme": {
       "types": "./scheme.d.mts",
       "default": "./scheme.mjs"
-    }
+    },
+    "./schemes/*.json": "./schemes/*.json"
   },
   "files": [
     "tokens.css",
     "tokens.json",
     "contrast-rules.json",
     "scheme.mjs",
-    "scheme.d.mts"
+    "scheme.d.mts",
+    "schemes"
   ],
   "scripts": {
     "tokens": "node scripts/build-tokens.mjs",
