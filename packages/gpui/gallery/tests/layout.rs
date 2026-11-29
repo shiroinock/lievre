@@ -1082,6 +1082,40 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
             if selection.is_none_or(|s| s.is_empty()) {
                 problems.push(format!("チェックを押したら選択が消えた（{selection:?}）"));
             }
+            // 行から引いて箱の上で離し、そのあと箱の上で押して行へ動かしても、選択は動かない。
+            let none = gpui::Modifiers::default();
+            let row_at = gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 3.5 * ROW));
+            bench
+                .cx
+                .simulate_mouse_down(row_at, gpui::MouseButton::Left, none);
+            bench
+                .cx
+                .simulate_mouse_move(center, gpui::MouseButton::Left, none);
+            bench
+                .cx
+                .simulate_mouse_up(center, gpui::MouseButton::Left, none);
+            let selection = bench.cx.update(|_, cx| view.read(cx).selection());
+            bench.cx.simulate_mouse_down(
+                center,
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            bench.cx.simulate_mouse_move(
+                gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 2.5 * ROW)),
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            bench.cx.simulate_mouse_up(
+                gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 2.5 * ROW)),
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            let after = bench.cx.update(|_, cx| view.read(cx).selection());
+            if after != selection {
+                problems.push(format!(
+                    "箱の上で押して行へ引いたら選択が {selection:?} から {after:?} に動いた"
+                ));
+            }
             rows.push(Row {
                 name: "UnifiedDiff 溝あり チェックを押す".into(),
                 height: 0.0,
@@ -1174,6 +1208,62 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// 溝の箱の上でホイールを回しても、差分は流れる（押したことだけを下の行に通さない）。
+fn unified_scroll_over_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let base: String = (1..=60).map(|i| format!("行 {i}\n")).collect();
+    let head = base.replace("行 2\n", "行 2 を直した\n");
+    let diff = lievre_gpui::core::diff::diff(&base, &head, 3);
+    let view = bench.cx.new(|cx| {
+        let mut v = UnifiedDiff::new(diff, cx);
+        v.show_hunks(true, cx);
+        v
+    });
+    let shot = bench.shoot({
+        let view = view.clone();
+        move |_, _| {
+            div()
+                .w(px(520.0))
+                .h(px(240.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    });
+    let check = shot
+        .quads
+        .iter()
+        .copied()
+        .find(|q| q.bounds.size.width == 16.0 && q.bounds.size.height == 16.0)
+        .expect("hunk のチェックの箱");
+    let center = gpui::point(
+        px(check.bounds.origin.x + 8.0),
+        px(check.bounds.origin.y + 8.0),
+    );
+    let offset = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).scroll.0.borrow().base_handle.offset().y)
+    };
+    let before = offset(&mut bench.cx);
+    bench.cx.simulate_event(gpui::ScrollWheelEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-48.0))),
+        ..Default::default()
+    });
+    bench.cx.run_until_parked();
+    let after = offset(&mut bench.cx);
+    let mut problems = Vec::new();
+    if after == before {
+        problems.push(format!("箱の上でホイールを回しても流れない（{before:?}）"));
+    }
+    rows.push(Row {
+        name: "UnifiedDiff 溝の箱の上で流す".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -1188,6 +1278,7 @@ fn main() -> ExitCode {
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
     unified_diff(&mut bench, &mut rows);
+    unified_scroll_over_gutter(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");

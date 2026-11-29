@@ -116,4 +116,4 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 lievre-gpui = { path = "…", features = ["lang-typescript", "lang-ruby"] }   # lang-javascript もある
 ```
 
-CodeView を使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる）。
+CodeView か UnifiedDiff を使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる。UnifiedDiff も同じ割り当てを使う）。

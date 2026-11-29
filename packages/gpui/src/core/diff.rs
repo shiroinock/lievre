@@ -114,11 +114,15 @@ impl FileDiff {
             for row in &mut rows[start..end] {
                 row.hunk = Some(index);
             }
+            // A side with no lines in the hunk starts after its last line before it, as git
+            // writes `@@ -5,0 +6,2 @@` (0 when there is none).
+            let before =
+                |side: fn(&Row) -> Option<u32>| rows[..lo].iter().rev().find_map(side).unwrap_or(0);
             hunks.push(Hunk {
                 rows: start..end,
-                old_start: old.first().copied().unwrap_or(0),
+                old_start: old.first().copied().unwrap_or_else(|| before(|r| r.old)),
                 old_len: old.len() as u32,
-                new_start: new.first().copied().unwrap_or(0),
+                new_start: new.first().copied().unwrap_or_else(|| before(|r| r.new)),
                 new_len: new.len() as u32,
             });
             k = end;
@@ -458,6 +462,17 @@ mod tests {
         let again = FileDiff::from_rows(d.rows.clone(), 3);
         assert_eq!(again.hunks, d.hunks);
         assert_eq!(again.rows, d.rows);
+    }
+
+    #[test]
+    fn an_empty_side_starts_after_its_last_line_as_git_writes() {
+        // git diff -U0 of a 2-line addition after line 5: @@ -5,0 +6,2 @@
+        let d = diff("1\n2\n3\n4\n5\n6\n", "1\n2\n3\n4\n5\nA\nB\n6\n", 0);
+        assert_eq!(d.hunks[0].header(), "@@ -5,0 +6,2 @@");
+        let d = diff("1\n2\n3\n4\n5\n6\n", "1\n2\n6\n", 0);
+        assert_eq!(d.hunks[0].header(), "@@ -3,3 +2,0 @@");
+        let d = diff("", "a\n", 3);
+        assert_eq!(d.hunks[0].header(), "@@ -0,0 +1,1 @@");
     }
 
     #[test]
