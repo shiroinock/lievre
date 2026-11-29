@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/shiroinock/lievre/main/packages/tokens/color-scheme.schema.json",
+  "title": "lievre の配色",
+  "description": "トークンの名前は変えず、色の値だけを差し替える。paper（明るい）と ink（暗い）の両方を持つ。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "lievre",
+    "paper",
+    "ink"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "設定やファイル名で選ぶ名前"
+    },
+    "title": {
+      "type": "string",
+      "description": "画面に出す名前"
+    },
+    "description": {
+      "type": "string"
+    },
+    "lievre": {
+      "const": 1,
+      "description": "配色の形の版"
+    },
+    "seed": {
+      "type": "object",
+      "description": "生成したときのシード（記録。読み込む側は使わない）"
+    },
+    "paper": {
+      "type": "object",
+      "title": "Paper（明るい）",
+      "additionalProperties": false,
+      "required": [
+        "bg",
+        "surface",
+        "surface-raised",
+        "surface-sunken",
+        "text",
+        "muted",
+        "subtle",
+        "border",
+        "border-strong",
+        "accent",
+        "accent-hover",
+        "accent-soft",
+        "on-accent",
+        "selected",
+        "frame",
+        "frame-hover",
+        "frame-inset",
+        "frame-line",
+        "on-frame",
+        "frame-muted",
+        "frame-selected",
+        "on-frame-selected",
+        "success",
+        "success-soft",
+        "warning",
+        "warning-soft",
+        "danger",
+        "danger-soft",
+        "on-danger",
+        "info",
+        "info-soft",
+        "skeleton",
+        "overlay",
+        "focus"
+      ],
+      "properties": {
+        "bg": {
+          "$ref": "#/$defs/value"
+        },
+        "surface": {
+          "$ref": "#/$defs/value"
+        },
+        "surface-raised": {
+          "$ref": "#/$defs/value"
+        },
+        "surface-sunken": {
+          "$ref": "#/$defs/value"
+        },
+        "text": {
+          "$ref": "#/$defs/value"
+        },
+        "muted": {
+          "$ref": "#/$defs/value"
+        },
+        "subtle": {
+          "$ref": "#/$defs/value"
+        },
+        "border": {
+          "$ref": "#/$defs/value"
+        },
+        "border-strong": {
+          "$ref": "#/$defs/value"
+        },
+        "accent": {
+          "$ref": "#/$defs/value"
+        },
+        "accent-hover": {
+          "$ref": "#/$defs/value"
+        },
+        "accent-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "on-accent": {
+          "$ref": "#/$defs/value"
+        },
+        "selected": {
+          "$ref": "#/$defs/value"
+        },
+        "frame": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-hover": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-inset": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-line": {
+          "$ref": "#/$defs/value"
+        },
+        "on-frame": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-muted": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-selected": {
+          "$ref": "#/$defs/value"
+        },
+        "on-frame-selected": {
+          "$ref": "#/$defs/value"
+        },
+        "success": {
+          "$ref": "#/$defs/value"
+        },
+        "success-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "warning": {
+          "$ref": "#/$defs/value"
+        },
+        "warning-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "danger": {
+          "$ref": "#/$defs/value"
+        },
+        "danger-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "on-danger": {
+          "$ref": "#/$defs/value"
+        },
+        "info": {
+          "$ref": "#/$defs/value"
+        },
+        "info-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "skeleton": {
+          "$ref": "#/$defs/value"
+        },
+        "overlay": {
+          "$ref": "#/$defs/translucent"
+        },
+        "focus": {
+          "$ref": "#/$defs/value"
+        }
+      }
+    },
+    "ink": {
+      "type": "object",
+      "title": "Ink（暗い）",
+      "additionalProperties": false,
+      "required": [
+        "bg",
+        "surface",
+        "surface-raised",
+        "surface-sunken",
+        "text",
+        "muted",
+        "subtle",
+        "border",
+        "border-strong",
+        "accent",
+        "accent-hover",
+        "accent-soft",
+        "on-accent",
+        "selected",
+        "frame",
+        "frame-hover",
+        "frame-inset",
+        "frame-line",
+        "on-frame",
+        "frame-muted",
+        "frame-selected",
+        "on-frame-selected",
+        "success",
+        "success-soft",
+        "warning",
+        "warning-soft",
+        "danger",
+        "danger-soft",
+        "on-danger",
+        "info",
+        "info-soft",
+        "skeleton",
+        "overlay",
+        "focus"
+      ],
+      "properties": {
+        "bg": {
+          "$ref": "#/$defs/value"
+        },
+        "surface": {
+          "$ref": "#/$defs/value"
+        },
+        "surface-raised": {
+          "$ref": "#/$defs/value"
+        },
+        "surface-sunken": {
+          "$ref": "#/$defs/value"
+        },
+        "text": {
+          "$ref": "#/$defs/value"
+        },
+        "muted": {
+          "$ref": "#/$defs/value"
+        },
+        "subtle": {
+          "$ref": "#/$defs/value"
+        },
+        "border": {
+          "$ref": "#/$defs/value"
+        },
+        "border-strong": {
+          "$ref": "#/$defs/value"
+        },
+        "accent": {
+          "$ref": "#/$defs/value"
+        },
+        "accent-hover": {
+          "$ref": "#/$defs/value"
+        },
+        "accent-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "on-accent": {
+          "$ref": "#/$defs/value"
+        },
+        "selected": {
+          "$ref": "#/$defs/value"
+        },
+        "frame": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-hover": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-inset": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-line": {
+          "$ref": "#/$defs/value"
+        },
+        "on-frame": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-muted": {
+          "$ref": "#/$defs/value"
+        },
+        "frame-selected": {
+          "$ref": "#/$defs/value"
+        },
+        "on-frame-selected": {
+          "$ref": "#/$defs/value"
+        },
+        "success": {
+          "$ref": "#/$defs/value"
+        },
+        "success-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "warning": {
+          "$ref": "#/$defs/value"
+        },
+        "warning-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "danger": {
+          "$ref": "#/$defs/value"
+        },
+        "danger-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "on-danger": {
+          "$ref": "#/$defs/value"
+        },
+        "info": {
+          "$ref": "#/$defs/value"
+        },
+        "info-soft": {
+          "$ref": "#/$defs/value"
+        },
+        "skeleton": {
+          "$ref": "#/$defs/value"
+        },
+        "overlay": {
+          "$ref": "#/$defs/translucent"
+        },
+        "focus": {
+          "$ref": "#/$defs/value"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "value": {
+      "type": "string",
+      "pattern": "^(#[0-9a-fA-F]{6}|var\\(--lv-[a-z0-9-]+\\))$",
+      "description": "#rrggbb、または同じモードの別のトークンを指す var(--lv-名前)"
+    },
+    "translucent": {
+      "type": "string",
+      "pattern": "^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|var\\(--lv-[a-z0-9-]+\\))$",
+      "description": "#rrggbb、透明度つきの #rrggbbaa、または var(--lv-名前)。透明度つきは overlay だけ"
+    }
+  }
+}

@@ -3,7 +3,7 @@
 // tokens.css is the source of truth; run `pnpm run tokens` after editing it.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { buildRust, readGpuiInputs, RUST_OUT } from './build-rust.mjs';
+import { buildRust, readContrastInputs, readGpuiInputs, RUST_OUT } from './build-rust.mjs';
 
 const scopes = {
   paper: /\.lievre \{([^}]*)\}/,
@@ -54,7 +54,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       .map(([k, v]) => `${k}: ${Object.keys(v).length}`)
       .join(', '),
   );
-  const rust = buildRust(tokens, readGpuiInputs());
+  const rust = buildRust(tokens, readGpuiInputs(), readContrastInputs());
   for (const warning of rust.warnings) console.warn(warning);
   writeFileSync(RUST_OUT, rust.source);
   console.log('packages/gpui/src/tokens.rs');

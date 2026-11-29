@@ -9,11 +9,19 @@
   ],
   "exports": {
     "./tokens.css": "./tokens.css",
-    "./tokens.json": "./tokens.json"
+    "./tokens.json": "./tokens.json",
+    "./contrast-rules.json": "./contrast-rules.json",
+    "./scheme": {
+      "types": "./scheme.d.mts",
+      "default": "./scheme.mjs"
+    }
   },
   "files": [
     "tokens.css",
-    "tokens.json"
+    "tokens.json",
+    "contrast-rules.json",
+    "scheme.mjs",
+    "scheme.d.mts"
   ],
   "scripts": {
     "tokens": "node scripts/build-tokens.mjs",
