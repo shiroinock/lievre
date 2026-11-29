@@ -136,12 +136,46 @@ impl From<FileListItem> for FileListRow {
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a list keeps across frames: a focus handle per file (so the keys can move the focus),
-/// the scroll, and the file last scrolled into view.
+/// the scroll, the file last scrolled into view, and whether a frame was already asked for to
+/// measure the viewport.
 #[derive(Default)]
 struct State {
     focus: Vec<FocusHandle>,
     scroll: ScrollHandle,
     shown: Option<usize>,
+    retried: bool,
+}
+
+/// What a frame does to bring the open file into view.
+#[derive(Debug, PartialEq)]
+pub enum Reveal {
+    /// Scroll file `n` into view (the viewport is known).
+    Scroll(usize),
+    /// The viewport is not known yet: ask for one more frame.
+    Retry,
+    /// Still not known after a retry: wait to be drawn again, without asking for frames.
+    Wait,
+    /// Nothing is open any more.
+    Clear,
+    /// Already shown.
+    Nothing,
+}
+
+/// The step for this frame: `shown` is the file last scrolled into view, `viewport` the height
+/// from the last frame, `retried` whether a frame was already asked for.
+pub fn reveal(
+    shown: Option<usize>,
+    selected: Option<usize>,
+    viewport: f32,
+    retried: bool,
+) -> Reveal {
+    match selected {
+        _ if shown == selected => Reveal::Nothing,
+        None => Reveal::Clear,
+        Some(s) if viewport > 0.0 => Reveal::Scroll(s),
+        Some(_) if !retried => Reveal::Retry,
+        Some(_) => Reveal::Wait,
+    }
 }
 
 /// The scroll offset that brings the row from `top` to `top + height` (in the content) into a
@@ -212,7 +246,8 @@ impl RenderOnce for FileList {
             .filter(|r| matches!(r, FileListRow::Item(_)))
             .count();
         let selected = self.selected.filter(|&s| s < count);
-        // Where each file's row is (rows above it, headings counted): every row is `height` high.
+        // Where each file's row is (rows above it, headings counted): every row is `height` high
+        // (`flex_none`, so a list longer than its height scrolls instead of squeezing the rows).
         let mut file_rows = Vec::with_capacity(count);
         for (r, row) in self.rows.iter().enumerate() {
             if matches!(row, FileListRow::Item(_)) {
@@ -230,22 +265,24 @@ impl RenderOnce for FileList {
             }
             state.focus.truncate(count);
             // Scroll the open file into view once each time it changes. The viewport is known
-            // from the last frame; on the first one, try again on the next.
-            let mut retry = false;
-            if state.shown != selected {
-                let viewport = f32::from(state.scroll.bounds().size.height);
-                match selected {
-                    Some(s) if viewport > 0.0 => {
-                        let offset = state.scroll.offset();
-                        let top = file_rows[s] as f32 * height;
-                        let y = offset_to_show(f32::from(offset.y), top, height, viewport);
-                        state.scroll.set_offset(point(offset.x, Pixels::from(y)));
-                        state.shown = selected;
-                    }
-                    Some(_) => retry = true,
-                    None => state.shown = None,
+            // from the last frame; with none yet, ask for one more frame, only once, so a list
+            // kept 0 high does not redraw forever (it scrolls when it is next drawn with a height).
+            let viewport = f32::from(state.scroll.bounds().size.height);
+            let step = reveal(state.shown, selected, viewport, state.retried);
+            match step {
+                Reveal::Scroll(s) => {
+                    let offset = state.scroll.offset();
+                    let top = file_rows[s] as f32 * height;
+                    let y = offset_to_show(f32::from(offset.y), top, height, viewport);
+                    state.scroll.set_offset(point(offset.x, Pixels::from(y)));
+                    state.shown = selected;
+                    state.retried = false;
                 }
+                Reveal::Retry => state.retried = true,
+                Reveal::Clear => state.shown = None,
+                Reveal::Wait | Reveal::Nothing => {}
             }
+            let retry = step == Reveal::Retry;
             // The open file is the Tab stop; with none open, the first file is.
             let stop = selected.unwrap_or(0);
             let focus: Vec<FocusHandle> = state
@@ -273,6 +310,7 @@ impl RenderOnce for FileList {
                         .role(gpui::Role::Group)
                         .aria_label(label)
                         .flex()
+                        .flex_none()
                         .flex_col()
                         .children(children)
                         .into_any_element(),
@@ -288,6 +326,7 @@ impl RenderOnce for FileList {
                     // Seen, not read: the group is named by it already.
                     div()
                         .flex()
+                        .flex_none()
                         .items_end()
                         .w_full()
                         .h(px(height))
@@ -315,6 +354,7 @@ impl RenderOnce for FileList {
                         .track_focus(&focus[i])
                         .relative()
                         .flex()
+                        .flex_none()
                         .items_center()
                         .gap(px(space::S2))
                         .w_full()
@@ -436,6 +476,17 @@ mod tests {
         assert_eq!(offset_to_show(-200.0, 40.0, 40.0, 100.0), -40.0);
         // In view: no move.
         assert_eq!(offset_to_show(-20.0, 40.0, 40.0, 100.0), -20.0);
+    }
+
+    #[test]
+    fn a_list_with_no_height_asks_for_one_frame_only() {
+        // Not measured yet: one more frame, then wait (a list kept 0 high must not redraw forever).
+        assert_eq!(reveal(None, Some(3), 0.0, false), Reveal::Retry);
+        assert_eq!(reveal(None, Some(3), 0.0, true), Reveal::Wait);
+        // Drawn with a height later: scrolled then.
+        assert_eq!(reveal(None, Some(3), 120.0, true), Reveal::Scroll(3));
+        assert_eq!(reveal(Some(3), Some(3), 0.0, false), Reveal::Nothing);
+        assert_eq!(reveal(Some(3), None, 120.0, false), Reveal::Clear);
     }
 
     #[test]

@@ -10,7 +10,7 @@
 //! 字の系は OS のもの（macOS は CoreText）を使う。書体は `$LIEVRE_FONT_DIR` から読み、
 //! 無ければ止まる（システムの書体で測っても、書体の側で直した中央そろえを確かめられないため）。
 //! macOS の platform（AppKit）は主スレッドで作るので、試験の枠（harness）を使わずに main で流す。
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
 
@@ -1626,6 +1626,53 @@ fn file_list_scroll(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
 }
 
+/// 高さ 0 で描いたあとに高さが付いたら、選んだ行を見せる（見出しの無い行も縮まない）。
+/// 高さ 0 の間にフレームを頼み続けないことは、file_list.rs の `reveal` の試験で見る。
+fn file_list_zero_height(bench: &mut Bench, rows: &mut Vec<Row>) {
+    bench.set_theme(tokens::COMFORTABLE);
+    let height = tokens::COMFORTABLE.control_height;
+    let tall = Rc::new(Cell::new(0.0f32));
+    let draw = {
+        let tall = tall.clone();
+        move |_: &mut Window, _: &mut App| {
+            // 見出しなし：見出しのグループに入らない行も、縮まずに流れる。
+            let files: Vec<FileListRow> = (1..=14)
+                .map(|i| FileListItem::new(format!("file{i}.rb")).into())
+                .collect();
+            div()
+                .w(px(320.0))
+                .h(px(tall.get()))
+                .child(FileList::new("zero-files", files, Some(13)))
+                .into_any_element()
+        }
+    };
+    let mut problems = Vec::new();
+    bench.shoot(draw.clone());
+    bench.shoot(draw.clone());
+    tall.set(3.0 * height);
+    bench.shoot(draw.clone());
+    let shot = bench.shoot(draw.clone());
+    let top = 16.0;
+    let shown = shot.quads.iter().any(|q| {
+        q.bounds.size.width == 320.0
+            && q.bounds.size.height == height
+            && q.bounds.origin.y >= top - 0.5
+            && q.bounds.origin.y + height <= top + 3.0 * height + 0.5
+    });
+    if !shown {
+        problems.push("高さが付いたあと、選んだ 14 番目が見えない".into());
+    }
+    rows.push(Row {
+        name: "FileList 高さ 0 のあとに高さが付く".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -1637,6 +1684,7 @@ fn main() -> ExitCode {
     tabs_overflow(&mut bench, &mut rows);
     file_list_items(&mut bench, &mut rows);
     file_list_scroll(&mut bench, &mut rows);
+    file_list_zero_height(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
