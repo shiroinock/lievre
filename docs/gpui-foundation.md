@@ -120,8 +120,9 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 - **CodeView（L0）**：読むだけの全文の表示。全部の行を持ち、`uniform_list` で見えている行だけを描きます。行番号の溝、等幅の 24px の行、押した位置（行と行の中のバイト）のイベント（`CodeViewEvent::Pressed`。⌘ / Ctrl を押しながらのクリックで定義へ飛ぶ口）、行へ送る（`scroll_to_line`）、ドラッグとシフトのクリックで選ぶ、⌘C / Ctrl+C で写す、⌘A / Ctrl+A で全部を選ぶ。選んだ行の行番号は `muted` にします（`subtle` は Paper の `selected` の上で 4.5:1 に届かない）。
 - **色分け（L3）**：`core::syntax` が tree-sitter（`tree-sitter-highlight`）の capture を `code-*` のトークンに写し、行ごとのバイトの範囲で返します。gpui に依らず、色はテーマから引くので、外観が替わってもパースし直しません。文法は feature で選びます（`lang-typescript`（TSX も）・`lang-javascript`・`lang-ruby`）。
 - **トークン（T4）**：`--lv-code-keyword`・`-string`・`-number`・`-comment`・`-function`・`-type`・`-constant`・`-variable`（`text` と同じ）・`-punctuation`（`muted` と同じ）を tokens.css に足しました。`surface-raised`・`success-soft`・`danger-soft`・`selected` の上で 4.5:1 を超える組は contrast-rules.json に、語の強調の地（案）の上は `core::syntax` の試験にあります。
-- **測った値**（aarch64-darwin、release、`lievre-gpui-gallery --page code --measure`）：起動から最初の絵まで 0.24〜0.25 秒（その起動の1回目だけ 0.97 秒）。そのうち 9001 行（最後の改行のあとの空の行を含む）の色分けは 78〜89 ms。最初の絵の 0.5 秒あとの RSS は 130 MB（`/usr/bin/time -l` の最大は 136 MB）。うち約 43 MB は lievre の書体で（書体を読まないと 87 MB）、ほかのページ（components 123 MB・diff 112 MB）より 7〜17 MB 多いだけです。試し（gpui-kit、書体はシステムのもの）は 0.1〜1 秒・約 70 MB でした。
-- **作っていないもの**：検索、横に長い行の横スクロール（今は切っている）、ドラッグで画面の外へ出たときの送り、選んだ空の行の印。
+- **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page code --measure`）：起動から最初の絵まで 0.24〜0.38 秒（手元の release で、その起動の1回目だけ 0.97 秒）。そのうち 9001 行（最後の改行のあとの空の行を含む）の色分けは 78〜118 ms。最初の絵の 0.5 秒あとの RSS は 130〜131 MB（`/usr/bin/time -l` の最大は 136 MB）。うち約 43 MB は lievre の書体で（書体を読まないと 87 MB）、ほかのページ（components 123 MB・diff 112 MB）より 7〜19 MB 多いだけです。試し（gpui-kit、書体はシステムのもの）は 0.1〜1 秒・約 70 MB でした。
+- **タブ**：GPUI の字はタブを広げないので、4字ごとの位置まで空白にして描き、押した位置と写す文字はもとのバイトで返します（`core::code::Tabs`）。
+- **作っていないもの**：検索、横に長い行の横スクロール（今は切っている）、ドラッグで画面の外へ出たときの送り、選んだ空の行の印、色分けを UI の外で回すこと（`set_spans` の口だけ用意した）。
 
 ## 6. テーマと外観
 
