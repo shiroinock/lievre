@@ -24,15 +24,36 @@ const DISABLED: &str = "押せない";
 
 type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
-/// The colors of the box: (background, border, mark), as `.lv-checkbox`. "On" is always the
-/// accent. Disabled keeps the same colors, as the React side does: the label turns muted, and
-/// the box stops answering (no hover, no focus, no click).
-fn box_colors(p: &Palette, checked: bool) -> (Hsla, Hsla, Option<Hsla>) {
-    if checked {
-        (hsla(p.accent), hsla(p.accent), Some(hsla(p.on_accent)))
-    } else {
-        (hsla(p.surface_raised), hsla(p.border_strong), None)
-    }
+/// The box of `.lv-checkbox` at `size` (20px, or 16px in the gutter), with the mark at 14/20 of
+/// it. "On" is always the accent. Disabled keeps the same colors, as the React side does: the
+/// label turns muted, and the box stops answering (no hover, no focus, no click).
+fn check_box(
+    p: &Palette,
+    size: f32,
+    checked: bool,
+    disabled: bool,
+    group: SharedString,
+) -> impl IntoElement {
+    let text = hsla(p.text);
+    div()
+        .size(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::SM))
+        .border_1()
+        .when(checked, |b| {
+            b.bg(hsla(p.accent))
+                .border_color(hsla(p.accent))
+                .child(mark(size * 0.7, hsla(p.on_accent)))
+        })
+        .when(!checked, |b| {
+            b.bg(hsla(p.surface_raised))
+                .border_color(hsla(p.border_strong))
+        })
+        .when(!disabled && !checked, |b| {
+            b.group_hover(group, move |s| s.border_color(text))
+        })
 }
 
 /// The check mark of lucide's Check (`M20 6 9 17l-5-5` on 24), stroked at 3/24 of `size`, as
@@ -122,7 +143,6 @@ impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *cx.palette();
         let lh = line::body(text::MD);
-        let (bg, border, mark_color) = box_colors(&p, self.checked);
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let toggle = self
             .on_toggle
@@ -155,21 +175,7 @@ impl RenderOnce for Checkbox {
             .when_some(toggle.clone(), |ring, f| {
                 ring.on_click(move |_, window, cx| f(next, window, cx))
             })
-            .child(
-                div()
-                    .size(px(BOX))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(radius::SM))
-                    .border_1()
-                    .bg(bg)
-                    .border_color(border)
-                    .when(!self.disabled && !self.checked, |b| {
-                        b.group_hover(group, move |s| s.border_color(hsla(p.text)))
-                    })
-                    .when_some(mark_color, |b, color| b.child(mark(14.0, color))),
-            );
+            .child(check_box(&p, BOX, self.checked, self.disabled, group));
         let label = div()
             .id((self.id, "label"))
             .flex_1()
@@ -253,7 +259,6 @@ impl GutterCheckbox {
 impl RenderOnce for GutterCheckbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *cx.palette();
-        let (bg, border, mark_color) = box_colors(&p, self.checked);
         let group: SharedString = format!("gutter-checkbox-{:?}", self.id).into();
         let next = !self.checked;
         let focus = hsla(p.focus);
@@ -289,21 +294,13 @@ impl RenderOnce for GutterCheckbox {
                     gpui::AppContext::new(cx, |_| Tip(tip)).into()
                 })
             })
-            .child(
-                div()
-                    .size(px(GUTTER_BOX))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(radius::SM))
-                    .border_1()
-                    .bg(bg)
-                    .border_color(border)
-                    .when(!self.disabled && !self.checked, |b| {
-                        b.group_hover(group, move |s| s.border_color(hsla(p.text)))
-                    })
-                    .when_some(mark_color, |b, color| b.child(mark(12.0, color))),
-            )
+            .child(check_box(
+                &p,
+                GUTTER_BOX,
+                self.checked,
+                self.disabled,
+                group,
+            ))
     }
 }
 
