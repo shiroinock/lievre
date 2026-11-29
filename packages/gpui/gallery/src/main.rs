@@ -1,10 +1,14 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|diff]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|diff|code]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
+//!   lievre-gpui-gallery --page code [--file <path>] [--measure]
+//!                                              the whole file in CodeView (default: a 9000-line .ts);
+//!                                              --measure prints the time to the first frame and the memory, and quits
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture)
 mod gallery;
+mod measure;
 mod report;
 mod samples;
 
@@ -49,10 +53,15 @@ fn args() -> Result<Args, String> {
                 out.page = match value()?.as_str() {
                     "components" => Page::Components,
                     "diff" => Page::Diff,
-                    v => return Err(format!("--page {v} は components・diff のどれか")),
+                    "code" => Page::Code,
+                    v => return Err(format!("--page {v} は components・diff・code のどれか")),
                 }
             }
             "--report" => out.report = true,
+            "--file" => {
+                let _ = gallery::CODE_FILE.set(value()?.into());
+            }
+            "--measure" => measure::enable(),
             "--capture" => out.capture = Some(value()?.into()),
             "-h" | "--help" => {
                 println!(
@@ -95,6 +104,7 @@ fn follow_appearance(window: &mut gpui::Window, setting: ThemeSetting, _: &mut A
 }
 
 fn main() {
+    measure::start();
     let args = match args() {
         Ok(args) => args,
         Err(message) => {
@@ -104,6 +114,7 @@ fn main() {
     };
     gpui_platform::application().run(move |cx: &mut App| {
         lievre_gpui::ui::load_fonts(cx);
+        lievre_gpui::ui::code_view::init(cx);
         let mode = args.theme.resolve(is_dark(cx.window_appearance()));
         cx.set_global(LievreTheme(Theme::new(args.scheme, mode)));
         if args.report {
@@ -149,7 +160,7 @@ mod capture {
     /// would show with Window::render_to_image. No screen recording permission is needed.
     pub fn run(dir: PathBuf, cx: &mut App) {
         std::fs::create_dir_all(&dir).expect("書き出し先を作れない");
-        for page in [Page::Components, Page::Diff] {
+        for page in [Page::Components, Page::Diff, Page::Code] {
             let (w, h) = page.size();
             let bounds = Bounds {
                 origin: point(px(-10000.0), px(-10000.0)),
@@ -177,6 +188,9 @@ mod capture {
                         [g.unified.clone(), g.split.clone()]
                     };
                     Gallery::scroll(&views, cx);
+                    if let Some(code) = gallery.read(cx).code.clone() {
+                        Gallery::select_sample(&code, cx);
+                    }
                     cx.update_window(any, |_, window, cx| {
                         window.refresh();
                         window.draw(cx).clear(cx);

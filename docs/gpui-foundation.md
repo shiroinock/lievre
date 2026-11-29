@@ -106,7 +106,23 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 - **sticky**：チェックと `+` は行の中に描かず、`uniform_list` の `UniformListDecoration` で、リストの上に重ねる層として描きます。上端の位置は `max(hunk の上端, 画面の上端)` を `hunk の下端 − 操作の高さ` で頭打ちにしたものです。注意：GPUI がこの層に渡す `bounds` は、スクロールの分だけもうずらしてあります（内容の座標）。画面の座標のつもりで計算すると、操作が見えなくなります。
 - **チェックボックス（L10）**：見せるのは 16px の箱で、押せる範囲は 24px 四方（WCAG 2.5.8）。名前は必ず付けます。
 - **語の強調**：変わった行の組の、間の違うところに案のトークン（`diff-add-emphasis`・`diff-del-emphasis`）の地を付けます。組にするのは、半分以上が同じままの行どうしだけです（上から順に組にすると、書き直した行が端から端まで塗られたため）。1列では、一続きの変更の中で似た行を探して組にし、左右では、隣に並んだ行どうしだけを比べます（離れた行の強調が隣に出ないように）。
-- **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、色分け（tree-sitter）、範囲を選んでコメントする操作。
+- **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、差分の行の色分け（tree-sitter の色分けは次の節の CodeView で作った）、範囲を選んでコメントする操作。
+
+## 5.1 コードの表示（CodeView）と色分け
+
+| テーマ | lievre                                     | slate                                     |
+| ------ | ------------------------------------------ | ----------------------------------------- |
+| Paper  | ![](gpui-foundation/code-lievre-paper.png) | ![](gpui-foundation/code-slate-paper.png) |
+| Ink    | ![](gpui-foundation/code-lievre-ink.png)   | ![](gpui-foundation/code-slate-ink.png)   |
+
+hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の `long_ts`）を、4500 行目あたりまで流し、3行ほどを選んだ状態です。
+
+- **CodeView（L0）**：読むだけの全文の表示。全部の行を持ち、`uniform_list` で見えている行だけを描きます。行番号の溝、等幅の 24px の行、押した位置（行と行の中のバイト）のイベント（`CodeViewEvent::Pressed`。⌘ / Ctrl を押しながらのクリックで定義へ飛ぶ口）、行へ送る（`scroll_to_line`）、ドラッグとシフトのクリックで選ぶ、⌘C / Ctrl+C で写す、⌘A / Ctrl+A で全部を選ぶ。選んだ行の行番号は `muted` にします（`subtle` は Paper の `selected` の上で 4.5:1 に届かない）。
+- **色分け（L3）**：`core::syntax` が tree-sitter（`tree-sitter-highlight`）の capture を `code-*` のトークンに写し、行ごとのバイトの範囲で返します。gpui に依らず、色はテーマから引くので、外観が替わってもパースし直しません。文法は feature で選びます（`lang-typescript`（TSX も）・`lang-javascript`・`lang-ruby`）。
+- **トークン（T4）**：`--lv-code-keyword`・`-string`・`-number`・`-comment`・`-function`・`-type`・`-constant`・`-variable`（`text` と同じ）・`-punctuation`（`muted` と同じ）を tokens.css に足しました。`surface-raised`・`success-soft`・`danger-soft`・`selected` の上で 4.5:1 を超える組は contrast-rules.json に、語の強調の地（案）の上は `core::syntax` の試験にあります。
+- **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page code --measure`）：起動から最初の絵まで 0.24〜0.38 秒（手元の release で、その起動の1回目だけ 0.97 秒）。そのうち 9001 行（最後の改行のあとの空の行を含む）の色分けは 78〜118 ms。最初の絵の 0.5 秒あとの RSS は 130〜131 MB（`/usr/bin/time -l` の最大は 136 MB）。うち約 43 MB は lievre の書体で（書体を読まないと 87 MB）、ほかのページ（components 123 MB・diff 112 MB）より 7〜19 MB 多いだけです。試し（gpui-kit、書体はシステムのもの）は 0.1〜1 秒・約 70 MB でした。
+- **タブ**：GPUI の字はタブを広げないので、4桁ごとの位置（日本語の字は2桁）まで空白にして描き、押した位置と写す文字はもとのバイトで返します（`core::code::Tabs`）。
+- **作っていないもの**：検索、横に長い行の横スクロール（今は切っている）、ドラッグで画面の外へ出たときの送り、選んだ空の行の印、色分けを UI の外で回すこと（`set_spans` の口だけ用意した）。
 
 ## 6. テーマと外観
 

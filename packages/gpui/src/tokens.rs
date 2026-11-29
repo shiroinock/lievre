@@ -10,7 +10,7 @@ use crate::core::color::Color;
 use crate::core::rules::{Limit, Rule};
 use crate::core::theme::Mode;
 
-/// The 34 color tokens of one theme (Paper or Ink), plus the proposed ones. Names are
+/// The 43 color tokens of one theme (Paper or Ink), plus the proposed ones. Names are
 /// tokens.json minus `--lv-`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -48,6 +48,15 @@ pub struct Palette {
     pub skeleton: Color,
     pub overlay: Color,
     pub focus: Color,
+    pub code_keyword: Color,
+    pub code_string: Color,
+    pub code_number: Color,
+    pub code_comment: Color,
+    pub code_function: Color,
+    pub code_type: Color,
+    pub code_constant: Color,
+    pub code_variable: Color,
+    pub code_punctuation: Color,
     // Proposed (proposed/tokens.json), not in tokens.json yet.
     pub diff_add_emphasis: Color,
     pub diff_del_emphasis: Color,
@@ -105,6 +114,15 @@ pub const LIEVRE: Scheme = Scheme {
         skeleton: Color::rgba(0xdcdfe9ff),
         overlay: Color::rgba(0x0b0d2666),
         focus: Color::rgba(0x2424d8ff),
+        code_keyword: Color::rgba(0x8b2babff),
+        code_string: Color::rgba(0x1d6642ff),
+        code_number: Color::rgba(0x8d4614ff),
+        code_comment: Color::rgba(0x55596cff),
+        code_function: Color::rgba(0x1e58aaff),
+        code_type: Color::rgba(0x13636bff),
+        code_constant: Color::rgba(0xa22865ff),
+        code_variable: Color::rgba(0x121640ff),
+        code_punctuation: Color::rgba(0x4a5070ff),
         diff_add_emphasis: Color::rgba(0xb9e4d6ff),
         diff_del_emphasis: Color::rgba(0xf6c8c1ff),
         diff_filler: Color::rgba(0xe8eaf2ff),
@@ -144,6 +162,15 @@ pub const LIEVRE: Scheme = Scheme {
         skeleton: Color::rgba(0x262b5eff),
         overlay: Color::rgba(0x03041399),
         focus: Color::rgba(0xa9b1ffff),
+        code_keyword: Color::rgba(0xdbaceaff),
+        code_string: Color::rgba(0x61d199ff),
+        code_number: Color::rgba(0xedb083ff),
+        code_comment: Color::rgba(0xb9bcc8ff),
+        code_function: Color::rgba(0x9dbfeeff),
+        code_type: Color::rgba(0x39cfdcff),
+        code_constant: Color::rgba(0xeaaacaff),
+        code_variable: Color::rgba(0xeceefeff),
+        code_punctuation: Color::rgba(0xb4b9dcff),
         diff_add_emphasis: Color::rgba(0x1d5446ff),
         diff_del_emphasis: Color::rgba(0x6a302aff),
         diff_filler: Color::rgba(0x070920ff),
@@ -188,6 +215,15 @@ pub const SLATE: Scheme = Scheme {
         skeleton: Color::rgba(0xdde0e2ff),
         overlay: Color::rgba(0x0c111666),
         focus: Color::rgba(0x264f8bff),
+        code_keyword: Color::rgba(0x8b2babff),
+        code_string: Color::rgba(0x1d6642ff),
+        code_number: Color::rgba(0x8d4614ff),
+        code_comment: Color::rgba(0x55596cff),
+        code_function: Color::rgba(0x1e58aaff),
+        code_type: Color::rgba(0x13636bff),
+        code_constant: Color::rgba(0xa22865ff),
+        code_variable: Color::rgba(0x141d26ff),
+        code_punctuation: Color::rgba(0x4c535aff),
         diff_add_emphasis: Color::rgba(0xb9e4d6ff),
         diff_del_emphasis: Color::rgba(0xf6c8c1ff),
         diff_filler: Color::rgba(0xe9ebecff),
@@ -227,6 +263,15 @@ pub const SLATE: Scheme = Scheme {
         skeleton: Color::rgba(0x28333eff),
         overlay: Color::rgba(0x03060999),
         focus: Color::rgba(0x9dbae6ff),
+        code_keyword: Color::rgba(0xdbaceaff),
+        code_string: Color::rgba(0x61d199ff),
+        code_number: Color::rgba(0xedb083ff),
+        code_comment: Color::rgba(0xb9bcc8ff),
+        code_function: Color::rgba(0x9dbfeeff),
+        code_type: Color::rgba(0x39cfdcff),
+        code_constant: Color::rgba(0xeaaacaff),
+        code_variable: Color::rgba(0xecf0f3ff),
+        code_punctuation: Color::rgba(0xb5bcc4ff),
         diff_add_emphasis: Color::rgba(0x1d5446ff),
         diff_del_emphasis: Color::rgba(0x6a302aff),
         diff_filler: Color::rgba(0x080d12ff),
@@ -237,12 +282,12 @@ pub const SLATE: Scheme = Scheme {
 pub const SCHEMES: &[Scheme] = &[LIEVRE, SLATE];
 
 /// Color token names in tokens.json order, then the proposed ones.
-pub const COLOR_NAMES: &[&str] = &["bg", "surface", "surface-raised", "surface-sunken", "text", "muted", "subtle", "border", "border-strong", "accent", "accent-hover", "accent-soft", "on-accent", "selected", "frame", "frame-hover", "frame-inset", "frame-line", "on-frame", "frame-muted", "frame-selected", "on-frame-selected", "success", "success-soft", "warning", "warning-soft", "danger", "danger-soft", "on-danger", "info", "info-soft", "skeleton", "overlay", "focus", "diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
+pub const COLOR_NAMES: &[&str] = &["bg", "surface", "surface-raised", "surface-sunken", "text", "muted", "subtle", "border", "border-strong", "accent", "accent-hover", "accent-soft", "on-accent", "selected", "frame", "frame-hover", "frame-inset", "frame-line", "on-frame", "frame-muted", "frame-selected", "on-frame-selected", "success", "success-soft", "warning", "warning-soft", "danger", "danger-soft", "on-danger", "info", "info-soft", "skeleton", "overlay", "focus", "code-keyword", "code-string", "code-number", "code-comment", "code-function", "code-type", "code-constant", "code-variable", "code-punctuation", "diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
 /// The default scheme as written (Paper, Ink), aliases kept: what a scheme read at run time
 /// is filled from when it leaves a color out (docs/color-scheme.md 1.3 b).
 pub const DEFAULT_VALUES: [&[(&str, &str)]; 2] = [
-    &[("bg", "#f3f4f8"), ("surface", "#fbfbfd"), ("surface-raised", "#ffffff"), ("surface-sunken", "#e8eaf2"), ("text", "#121640"), ("muted", "#4a5070"), ("subtle", "#5a6182"), ("border", "#d5d8e4"), ("border-strong", "#7c83a4"), ("accent", "#2424d8"), ("accent-hover", "#1b1ba6"), ("accent-soft", "#e7e8fd"), ("on-accent", "#ffffff"), ("selected", "#d5d8fb"), ("frame", "#2424d8"), ("frame-hover", "#3535e4"), ("frame-inset", "#1b1ba6"), ("frame-line", "#5b5bea"), ("on-frame", "#ffffff"), ("frame-muted", "#d6d8ff"), ("frame-selected", "#ffffff"), ("on-frame-selected", "#1b1ba6"), ("success", "#0b6b58"), ("success-soft", "#ddf1eb"), ("warning", "#7e5400"), ("warning-soft", "#f6ebcf"), ("danger", "#b3261e"), ("danger-soft", "#fbe5e2"), ("on-danger", "#ffffff"), ("info", "#2a4aa6"), ("info-soft", "#e5ebfb"), ("skeleton", "#dcdfe9"), ("overlay", "#0b0d2666"), ("focus", "var(--lv-accent)"), ("diff-add-emphasis", "#b9e4d6"), ("diff-del-emphasis", "#f6c8c1"), ("diff-filler", "var(--lv-surface-sunken)")],
-    &[("bg", "#0b0d26"), ("surface", "#11143a"), ("surface-raised", "#191d4a"), ("surface-sunken", "#070920"), ("text", "#eceefe"), ("muted", "#b4b9dc"), ("subtle", "#a2a8d0"), ("border", "#2b3068"), ("border-strong", "#6f77b2"), ("accent", "#a9b1ff"), ("accent-hover", "#c9cdff"), ("accent-soft", "#23286c"), ("on-accent", "#0f1148"), ("selected", "#2e358c"), ("frame", "#191953"), ("frame-hover", "#26266e"), ("frame-inset", "#10103e"), ("frame-line", "#3a3a80"), ("on-frame", "#ffffff"), ("frame-muted", "#c9cbf2"), ("frame-selected", "#dce0ff"), ("on-frame-selected", "#191953"), ("success", "#7dd6bf"), ("success-soft", "#11352e"), ("warning", "#eec46a"), ("warning-soft", "#3a3018"), ("danger", "#ff9e91"), ("danger-soft", "#46211e"), ("on-danger", "#2a0d0a"), ("info", "#a0b9ff"), ("info-soft", "#1b2a5d"), ("skeleton", "#262b5e"), ("overlay", "#03041399"), ("focus", "var(--lv-accent)"), ("diff-add-emphasis", "#1d5446"), ("diff-del-emphasis", "#6a302a"), ("diff-filler", "var(--lv-surface-sunken)")],
+    &[("bg", "#f3f4f8"), ("surface", "#fbfbfd"), ("surface-raised", "#ffffff"), ("surface-sunken", "#e8eaf2"), ("text", "#121640"), ("muted", "#4a5070"), ("subtle", "#5a6182"), ("border", "#d5d8e4"), ("border-strong", "#7c83a4"), ("accent", "#2424d8"), ("accent-hover", "#1b1ba6"), ("accent-soft", "#e7e8fd"), ("on-accent", "#ffffff"), ("selected", "#d5d8fb"), ("frame", "#2424d8"), ("frame-hover", "#3535e4"), ("frame-inset", "#1b1ba6"), ("frame-line", "#5b5bea"), ("on-frame", "#ffffff"), ("frame-muted", "#d6d8ff"), ("frame-selected", "#ffffff"), ("on-frame-selected", "#1b1ba6"), ("success", "#0b6b58"), ("success-soft", "#ddf1eb"), ("warning", "#7e5400"), ("warning-soft", "#f6ebcf"), ("danger", "#b3261e"), ("danger-soft", "#fbe5e2"), ("on-danger", "#ffffff"), ("info", "#2a4aa6"), ("info-soft", "#e5ebfb"), ("skeleton", "#dcdfe9"), ("overlay", "#0b0d2666"), ("focus", "var(--lv-accent)"), ("code-keyword", "#8b2bab"), ("code-string", "#1d6642"), ("code-number", "#8d4614"), ("code-comment", "#55596c"), ("code-function", "#1e58aa"), ("code-type", "#13636b"), ("code-constant", "#a22865"), ("code-variable", "var(--lv-text)"), ("code-punctuation", "var(--lv-muted)"), ("diff-add-emphasis", "#b9e4d6"), ("diff-del-emphasis", "#f6c8c1"), ("diff-filler", "var(--lv-surface-sunken)")],
+    &[("bg", "#0b0d26"), ("surface", "#11143a"), ("surface-raised", "#191d4a"), ("surface-sunken", "#070920"), ("text", "#eceefe"), ("muted", "#b4b9dc"), ("subtle", "#a2a8d0"), ("border", "#2b3068"), ("border-strong", "#6f77b2"), ("accent", "#a9b1ff"), ("accent-hover", "#c9cdff"), ("accent-soft", "#23286c"), ("on-accent", "#0f1148"), ("selected", "#2e358c"), ("frame", "#191953"), ("frame-hover", "#26266e"), ("frame-inset", "#10103e"), ("frame-line", "#3a3a80"), ("on-frame", "#ffffff"), ("frame-muted", "#c9cbf2"), ("frame-selected", "#dce0ff"), ("on-frame-selected", "#191953"), ("success", "#7dd6bf"), ("success-soft", "#11352e"), ("warning", "#eec46a"), ("warning-soft", "#3a3018"), ("danger", "#ff9e91"), ("danger-soft", "#46211e"), ("on-danger", "#2a0d0a"), ("info", "#a0b9ff"), ("info-soft", "#1b2a5d"), ("skeleton", "#262b5e"), ("overlay", "#03041399"), ("focus", "var(--lv-accent)"), ("code-keyword", "#dbacea"), ("code-string", "#61d199"), ("code-number", "#edb083"), ("code-comment", "#b9bcc8"), ("code-function", "#9dbfee"), ("code-type", "#39cfdc"), ("code-constant", "#eaaaca"), ("code-variable", "var(--lv-text)"), ("code-punctuation", "var(--lv-muted)"), ("diff-add-emphasis", "#1d5446"), ("diff-del-emphasis", "#6a302a"), ("diff-filler", "var(--lv-surface-sunken)")],
 ];
 /// The proposed color tokens (proposed/tokens.json).
 pub const PROPOSED_NAMES: &[&str] = &["diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
@@ -285,6 +330,15 @@ impl Palette {
             "skeleton" => self.skeleton,
             "overlay" => self.overlay,
             "focus" => self.focus,
+            "code-keyword" => self.code_keyword,
+            "code-string" => self.code_string,
+            "code-number" => self.code_number,
+            "code-comment" => self.code_comment,
+            "code-function" => self.code_function,
+            "code-type" => self.code_type,
+            "code-constant" => self.code_constant,
+            "code-variable" => self.code_variable,
+            "code-punctuation" => self.code_punctuation,
             "diff-add-emphasis" => self.diff_add_emphasis,
             "diff-del-emphasis" => self.diff_del_emphasis,
             "diff-filler" => self.diff_filler,
@@ -329,6 +383,15 @@ impl Palette {
             "skeleton" => self.skeleton = color,
             "overlay" => self.overlay = color,
             "focus" => self.focus = color,
+            "code-keyword" => self.code_keyword = color,
+            "code-string" => self.code_string = color,
+            "code-number" => self.code_number = color,
+            "code-comment" => self.code_comment = color,
+            "code-function" => self.code_function = color,
+            "code-type" => self.code_type = color,
+            "code-constant" => self.code_constant = color,
+            "code-variable" => self.code_variable = color,
+            "code-punctuation" => self.code_punctuation = color,
             "diff-add-emphasis" => self.diff_add_emphasis = color,
             "diff-del-emphasis" => self.diff_del_emphasis = color,
             "diff-filler" => self.diff_filler = color,
@@ -539,6 +602,42 @@ pub const RULES: &[Rule] = &[
     Rule { fg: "danger", bg: "selected", limit: Limit::Min(4.5), rule: "端末の選択の行", modes: &[Mode::Paper, Mode::Ink] },
     Rule { fg: "frame", bg: "bg", limit: Limit::Max(1.5), rule: "暗いテーマの枠", modes: &[Mode::Ink] },
     Rule { fg: "frame", bg: "surface", limit: Limit::Max(1.25), rule: "暗いテーマの枠", modes: &[Mode::Ink] },
+    Rule { fg: "code-keyword", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-keyword", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-keyword", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-keyword", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-string", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-string", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-string", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-string", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-number", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-number", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-number", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-number", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-comment", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-comment", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-comment", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-comment", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-function", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-function", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-function", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-function", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-type", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-type", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-type", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-type", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-constant", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-constant", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-constant", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-constant", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-variable", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-variable", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-variable", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-variable", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-punctuation", bg: "surface-raised", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-punctuation", bg: "success-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-punctuation", bg: "danger-soft", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
+    Rule { fg: "code-punctuation", bg: "selected", limit: Limit::Above(4.5), rule: "コードの色分け", modes: &[Mode::Paper, Mode::Ink] },
 ];
 
 /// The samples of packages/tokens/fixtures/contrast/ and what checking them must give, for the
@@ -548,7 +647,7 @@ pub mod contrast_samples {
     use super::*;
 
     /// The pairs measured in one scheme, both themes.
-    pub const PAIRS: usize = 190;
+    pub const PAIRS: usize = 262;
 
     pub const SLATE_BRIGHT_FRAME: Scheme = Scheme {
         name: Cow::Borrowed("slate-bright-frame"),
@@ -588,6 +687,15 @@ pub mod contrast_samples {
             skeleton: Color::rgba(0xdde0e2ff),
             overlay: Color::rgba(0x0c111666),
             focus: Color::rgba(0x264f8bff),
+            code_keyword: Color::rgba(0x8b2babff),
+            code_string: Color::rgba(0x1d6642ff),
+            code_number: Color::rgba(0x8d4614ff),
+            code_comment: Color::rgba(0x55596cff),
+            code_function: Color::rgba(0x1e58aaff),
+            code_type: Color::rgba(0x13636bff),
+            code_constant: Color::rgba(0xa22865ff),
+            code_variable: Color::rgba(0x141d26ff),
+            code_punctuation: Color::rgba(0x4c535aff),
             diff_add_emphasis: Color::rgba(0xb9e4d6ff),
             diff_del_emphasis: Color::rgba(0xf6c8c1ff),
             diff_filler: Color::rgba(0xe9ebecff),
@@ -627,6 +735,15 @@ pub mod contrast_samples {
             skeleton: Color::rgba(0x28333eff),
             overlay: Color::rgba(0x03060999),
             focus: Color::rgba(0x9dbae6ff),
+            code_keyword: Color::rgba(0xdbaceaff),
+            code_string: Color::rgba(0x61d199ff),
+            code_number: Color::rgba(0xedb083ff),
+            code_comment: Color::rgba(0xb9bcc8ff),
+            code_function: Color::rgba(0x9dbfeeff),
+            code_type: Color::rgba(0x39cfdcff),
+            code_constant: Color::rgba(0xeaaacaff),
+            code_variable: Color::rgba(0xecf0f3ff),
+            code_punctuation: Color::rgba(0xb5bcc4ff),
             diff_add_emphasis: Color::rgba(0x1d5446ff),
             diff_del_emphasis: Color::rgba(0x6a302aff),
             diff_filler: Color::rgba(0x080d12ff),
@@ -671,6 +788,15 @@ pub mod contrast_samples {
             skeleton: Color::rgba(0xdde0e2ff),
             overlay: Color::rgba(0x0c111666),
             focus: Color::rgba(0x4f7fc8ff),
+            code_keyword: Color::rgba(0x8b2babff),
+            code_string: Color::rgba(0x1d6642ff),
+            code_number: Color::rgba(0x8d4614ff),
+            code_comment: Color::rgba(0x55596cff),
+            code_function: Color::rgba(0x1e58aaff),
+            code_type: Color::rgba(0x13636bff),
+            code_constant: Color::rgba(0xa22865ff),
+            code_variable: Color::rgba(0x141d26ff),
+            code_punctuation: Color::rgba(0x4c535aff),
             diff_add_emphasis: Color::rgba(0xb9e4d6ff),
             diff_del_emphasis: Color::rgba(0xf6c8c1ff),
             diff_filler: Color::rgba(0xe9ebecff),
@@ -710,6 +836,15 @@ pub mod contrast_samples {
             skeleton: Color::rgba(0x28333eff),
             overlay: Color::rgba(0x03060999),
             focus: Color::rgba(0x9dbae6ff),
+            code_keyword: Color::rgba(0xdbaceaff),
+            code_string: Color::rgba(0x61d199ff),
+            code_number: Color::rgba(0xedb083ff),
+            code_comment: Color::rgba(0xb9bcc8ff),
+            code_function: Color::rgba(0x9dbfeeff),
+            code_type: Color::rgba(0x39cfdcff),
+            code_constant: Color::rgba(0xeaaacaff),
+            code_variable: Color::rgba(0xecf0f3ff),
+            code_punctuation: Color::rgba(0xb5bcc4ff),
             diff_add_emphasis: Color::rgba(0x1d5446ff),
             diff_del_emphasis: Color::rgba(0x6a302aff),
             diff_filler: Color::rgba(0x080d12ff),
@@ -729,14 +864,14 @@ pub mod contrast_samples {
 
     /// The built-in schemes' files as written (schemes/*.json): (file, text).
     pub const SCHEME_FILES: &[(&str, &str)] = &[
-        ("slate.json", "{\n  \"$schema\": \"../color-scheme.schema.json\",\n  \"name\": \"slate\",\n  \"title\": \"スレート\",\n  \"lievre\": 1,\n  \"seed\": {\n    \"name\": \"slate\",\n    \"title\": \"スレート\",\n    \"neutral\": {\n      \"hue\": 250,\n      \"chroma\": 0.022\n    },\n    \"accent\": {\n      \"paper\": {\n        \"hue\": 258,\n        \"chroma\": 0.11\n      },\n      \"ink\": {\n        \"hue\": 258,\n        \"chroma\": 0.07\n      }\n    },\n    \"frame\": \"neutral\"\n  },\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#141d26\",\n    \"muted\": \"#4c535a\",\n    \"subtle\": \"#5d646c\",\n    \"border\": \"#d6d9dc\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"skeleton\": \"#dde0e2\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"#ecf0f3\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"#a4acb5\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"#9dbae6\",\n    \"accent-hover\": \"#c0d3ef\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"skeleton\": \"#28333e\",\n    \"overlay\": \"#03060999\",\n    \"focus\": \"var(--lv-accent)\"\n  }\n}\n"),
+        ("slate.json", "{\n  \"$schema\": \"../color-scheme.schema.json\",\n  \"name\": \"slate\",\n  \"title\": \"スレート\",\n  \"lievre\": 1,\n  \"seed\": {\n    \"name\": \"slate\",\n    \"title\": \"スレート\",\n    \"neutral\": {\n      \"hue\": 250,\n      \"chroma\": 0.022\n    },\n    \"accent\": {\n      \"paper\": {\n        \"hue\": 258,\n        \"chroma\": 0.11\n      },\n      \"ink\": {\n        \"hue\": 258,\n        \"chroma\": 0.07\n      }\n    },\n    \"frame\": \"neutral\"\n  },\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#141d26\",\n    \"muted\": \"#4c535a\",\n    \"subtle\": \"#5d646c\",\n    \"border\": \"#d6d9dc\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"skeleton\": \"#dde0e2\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\",\n    \"code-keyword\": \"#8b2bab\",\n    \"code-string\": \"#1d6642\",\n    \"code-number\": \"#8d4614\",\n    \"code-comment\": \"#55596c\",\n    \"code-function\": \"#1e58aa\",\n    \"code-type\": \"#13636b\",\n    \"code-constant\": \"#a22865\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"#ecf0f3\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"#a4acb5\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"#9dbae6\",\n    \"accent-hover\": \"#c0d3ef\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"skeleton\": \"#28333e\",\n    \"overlay\": \"#03060999\",\n    \"focus\": \"var(--lv-accent)\",\n    \"code-keyword\": \"#dbacea\",\n    \"code-string\": \"#61d199\",\n    \"code-number\": \"#edb083\",\n    \"code-comment\": \"#b9bcc8\",\n    \"code-function\": \"#9dbfee\",\n    \"code-type\": \"#39cfdc\",\n    \"code-constant\": \"#eaaaca\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  }\n}\n"),
     ];
 
     /// The files of packages/tokens/fixtures/shape/ as written, and what reading them must give:
     /// (file, text, errors, warnings).
     pub const SHAPES: &[(&str, &str, &[&str], &[&str])] = &[
-        ("bad-values.json", "{\n  \"name\": \"Bad Name\",\n  \"lievre\": 2,\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#111\",\n    \"muted\": \"var(--lv-nope)\",\n    \"subtle\": 5,\n    \"border\": \"#12345678\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"skeleton\": \"#dde0e2\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"var(--lv-overlay)\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"var(--lv-subtle)\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"var(--lv-accent-hover)\",\n    \"accent-hover\": \"var(--lv-accent)\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"skeleton\": \"#28333e\",\n    \"overlay\": \"#03060999\",\n    \"focus\": \"var(--lv-accent)\"\n  }\n}\n", &["name \"Bad Name\" は英小文字と - の名前でない", "lievre 2 は 1 でない", "paper text の値 #111 は #rrggbb・var(--lv-…) のどれでもない", "paper muted の別名の先 nope は lievre のトークンにない", "paper subtle の値 5 は文字列でない", "paper border の値 #12345678 は #rrggbb・var(--lv-…) のどれでもない", "ink text の別名の先 overlay は透明度つきの #03060999。透明度つきは overlay だけ", "ink subtle → subtle が輪になっている", "ink accent → accent-hover → accent が輪になっている", "ink accent-hover → accent → accent-hover が輪になっている", "ink focus → accent → accent-hover → accent が輪になっている"], &[]),
+        ("bad-values.json", "{\n  \"name\": \"Bad Name\",\n  \"lievre\": 2,\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#111\",\n    \"muted\": \"var(--lv-nope)\",\n    \"subtle\": 5,\n    \"border\": \"#12345678\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"skeleton\": \"#dde0e2\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\",\n    \"code-keyword\": \"#8b2bab\",\n    \"code-string\": \"#1d6642\",\n    \"code-number\": \"#8d4614\",\n    \"code-comment\": \"#55596c\",\n    \"code-function\": \"#1e58aa\",\n    \"code-type\": \"#13636b\",\n    \"code-constant\": \"#a22865\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"var(--lv-overlay)\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"var(--lv-subtle)\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"var(--lv-accent-hover)\",\n    \"accent-hover\": \"var(--lv-accent)\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"skeleton\": \"#28333e\",\n    \"overlay\": \"#03060999\",\n    \"focus\": \"var(--lv-accent)\",\n    \"code-keyword\": \"#dbacea\",\n    \"code-string\": \"#61d199\",\n    \"code-number\": \"#edb083\",\n    \"code-comment\": \"#b9bcc8\",\n    \"code-function\": \"#9dbfee\",\n    \"code-type\": \"#39cfdc\",\n    \"code-constant\": \"#eaaaca\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  }\n}\n", &["name \"Bad Name\" は英小文字と - の名前でない", "lievre 2 は 1 でない", "paper text の値 #111 は #rrggbb・var(--lv-…) のどれでもない", "paper muted の別名の先 nope は lievre のトークンにない", "paper subtle の値 5 は文字列でない", "paper border の値 #12345678 は #rrggbb・var(--lv-…) のどれでもない", "ink text の別名の先 overlay は透明度つきの #03060999。透明度つきは overlay だけ", "ink subtle → subtle が輪になっている", "ink accent → accent-hover → accent が輪になっている", "ink accent-hover → accent → accent-hover が輪になっている", "ink focus → accent → accent-hover → accent が輪になっている", "ink code-variable の別名の先 text は透明度つきの #03060999。透明度つきは overlay だけ"], &[]),
         ("not-tables.json", "{\n  \"name\": \"halves\",\n  \"lievre\": 1,\n  \"paper\": [\n    \"#ffffff\"\n  ]\n}\n", &["paper が表でない", "ink がない"], &[]),
-        ("sparse.json", "{\n  \"name\": \"slate-sparse\",\n  \"title\": \"色を省いた例\",\n  \"lievre\": 1,\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#141d26\",\n    \"muted\": \"#4c535a\",\n    \"subtle\": \"#5d646c\",\n    \"border\": \"#d6d9dc\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\",\n    \"old-token\": \"#000000\",\n    \"diff-filler\": \"#e9ebec\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"#ecf0f3\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"#a4acb5\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"#9dbae6\",\n    \"accent-hover\": \"#c0d3ef\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"overlay\": \"#03060999\",\n    \"a-typo\": \"#ffffff\",\n    \"diff-filler\": \"var(--lv-surface-sunken)\"\n  }\n}\n", &[], &["配色 slate-sparse：skeleton・focus を既定で補った", "配色 slate-sparse：a-typo・old-token は知らない名前"]),
+        ("sparse.json", "{\n  \"name\": \"slate-sparse\",\n  \"title\": \"色を省いた例\",\n  \"lievre\": 1,\n  \"paper\": {\n    \"bg\": \"#f3f4f5\",\n    \"surface\": \"#fbfbfc\",\n    \"surface-raised\": \"#ffffff\",\n    \"surface-sunken\": \"#e9ebec\",\n    \"text\": \"#141d26\",\n    \"muted\": \"#4c535a\",\n    \"subtle\": \"#5d646c\",\n    \"border\": \"#d6d9dc\",\n    \"border-strong\": \"#7f868d\",\n    \"accent\": \"#264f8b\",\n    \"accent-hover\": \"#1c3c6a\",\n    \"accent-soft\": \"#e5eaf2\",\n    \"on-accent\": \"#ffffff\",\n    \"selected\": \"#d3dce9\",\n    \"frame\": \"#305275\",\n    \"frame-hover\": \"#3c5e81\",\n    \"frame-inset\": \"#233e59\",\n    \"frame-line\": \"#597695\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#d5dde5\",\n    \"frame-selected\": \"#ffffff\",\n    \"on-frame-selected\": \"#233e59\",\n    \"success\": \"#0b6b58\",\n    \"success-soft\": \"#ddf1eb\",\n    \"warning\": \"#7e5400\",\n    \"warning-soft\": \"#f6ebcf\",\n    \"danger\": \"#b3261e\",\n    \"danger-soft\": \"#fbe5e2\",\n    \"on-danger\": \"#ffffff\",\n    \"info\": \"#2a4aa6\",\n    \"info-soft\": \"#e5ebfb\",\n    \"overlay\": \"#0c111666\",\n    \"focus\": \"var(--lv-accent)\",\n    \"old-token\": \"#000000\",\n    \"diff-filler\": \"#e9ebec\",\n    \"code-keyword\": \"#8b2bab\",\n    \"code-string\": \"#1d6642\",\n    \"code-number\": \"#8d4614\",\n    \"code-comment\": \"#55596c\",\n    \"code-function\": \"#1e58aa\",\n    \"code-type\": \"#13636b\",\n    \"code-constant\": \"#a22865\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  },\n  \"ink\": {\n    \"bg\": \"#0c1116\",\n    \"surface\": \"#121a23\",\n    \"surface-raised\": \"#1b242e\",\n    \"surface-sunken\": \"#080d12\",\n    \"text\": \"#ecf0f3\",\n    \"muted\": \"#b5bcc4\",\n    \"subtle\": \"#a4acb5\",\n    \"border\": \"#2d3845\",\n    \"border-strong\": \"#717e8b\",\n    \"accent\": \"#9dbae6\",\n    \"accent-hover\": \"#c0d3ef\",\n    \"accent-soft\": \"#193257\",\n    \"on-accent\": \"#061a37\",\n    \"selected\": \"#224271\",\n    \"frame\": \"#192431\",\n    \"frame-hover\": \"#253443\",\n    \"frame-inset\": \"#101923\",\n    \"frame-line\": \"#384655\",\n    \"on-frame\": \"#ffffff\",\n    \"frame-muted\": \"#c8d0d8\",\n    \"frame-selected\": \"#dde3ea\",\n    \"on-frame-selected\": \"#192431\",\n    \"success\": \"#7dd6bf\",\n    \"success-soft\": \"#11352e\",\n    \"warning\": \"#eec46a\",\n    \"warning-soft\": \"#3a3018\",\n    \"danger\": \"#ff9e91\",\n    \"danger-soft\": \"#46211e\",\n    \"on-danger\": \"#2a0d0a\",\n    \"info\": \"#a0b9ff\",\n    \"info-soft\": \"#1b2a5d\",\n    \"overlay\": \"#03060999\",\n    \"a-typo\": \"#ffffff\",\n    \"diff-filler\": \"var(--lv-surface-sunken)\",\n    \"code-keyword\": \"#dbacea\",\n    \"code-string\": \"#61d199\",\n    \"code-number\": \"#edb083\",\n    \"code-comment\": \"#b9bcc8\",\n    \"code-function\": \"#9dbfee\",\n    \"code-type\": \"#39cfdc\",\n    \"code-constant\": \"#eaaaca\",\n    \"code-variable\": \"var(--lv-text)\",\n    \"code-punctuation\": \"var(--lv-muted)\"\n  }\n}\n", &[], &["配色 slate-sparse：skeleton・focus を既定で補った", "配色 slate-sparse：a-typo・old-token は知らない名前"]),
     ];
 }
