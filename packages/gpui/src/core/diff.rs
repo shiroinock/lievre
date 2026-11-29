@@ -71,6 +71,92 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+impl FileDiff {
+    /// The diff of rows already in order (every line of both files, deleted lines before added
+    /// ones in each run of changes, as git shows them), with the hunks grouped as `git diff
+    /// -U<context>` does: changes whose context would touch are one hunk. Each row's `hunk` is
+    /// set here.
+    pub fn from_rows(mut rows: Vec<Row>, context: usize) -> FileDiff {
+        for row in &mut rows {
+            row.hunk = None;
+        }
+        // Group changes whose -U3 context would touch into one hunk.
+        let mut hunks: Vec<Hunk> = Vec::new();
+        let mut k = 0;
+        while k < rows.len() {
+            if rows[k].kind == Kind::Context {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            let mut end = k;
+            while end < rows.len() {
+                if rows[end].kind != Kind::Context {
+                    end += 1;
+                    continue;
+                }
+                let gap = rows[end..]
+                    .iter()
+                    .take_while(|r| r.kind == Kind::Context)
+                    .count();
+                if end + gap < rows.len() && gap <= 2 * context {
+                    end += gap;
+                } else {
+                    break;
+                }
+            }
+            let lo = start.saturating_sub(context);
+            let hi = (end + context).min(rows.len());
+            let span = &rows[lo..hi];
+            let old: Vec<u32> = span.iter().filter_map(|r| r.old).collect();
+            let new: Vec<u32> = span.iter().filter_map(|r| r.new).collect();
+            let index = hunks.len();
+            for row in &mut rows[start..end] {
+                row.hunk = Some(index);
+            }
+            hunks.push(Hunk {
+                rows: start..end,
+                old_start: old.first().copied().unwrap_or(0),
+                old_len: old.len() as u32,
+                new_start: new.first().copied().unwrap_or(0),
+                new_len: new.len() as u32,
+            });
+            k = end;
+        }
+        FileDiff { rows, hunks }
+    }
+
+    /// The row that shows `line` (1-based) of head, if it is in the diff.
+    pub fn row_of_new(&self, line: u32) -> Option<usize> {
+        find_line(&self.rows, line, |r| r.new)
+    }
+
+    /// The row that shows `line` (1-based) of base, if it is in the diff.
+    pub fn row_of_old(&self, line: u32) -> Option<usize> {
+        find_line(&self.rows, line, |r| r.old)
+    }
+}
+
+/// Rows are in line order on each side (the side's lines only grow), so a binary search over
+/// the rows that have the side finds the line.
+fn find_line(rows: &[Row], line: u32, side: impl Fn(&Row) -> Option<u32>) -> Option<usize> {
+    let (mut lo, mut hi) = (0, rows.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        // The nearest row at or after `mid` that has the side.
+        let Some((at, n)) = (mid..hi).find_map(|i| side(&rows[i]).map(|n| (i, n))) else {
+            hi = mid;
+            continue;
+        };
+        match n.cmp(&line) {
+            std::cmp::Ordering::Equal => return Some(at),
+            std::cmp::Ordering::Less => lo = at + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    None
+}
+
 /// Line diff by longest common subsequence. Fine for the spike's samples; hunk-review takes
 /// git's hunks instead.
 pub fn diff(base: &str, head: &str, context: usize) -> FileDiff {
@@ -134,50 +220,7 @@ pub fn diff(base: &str, head: &str, context: usize) -> FileDiff {
         rows[k..end].sort_by_key(|r| r.kind == Kind::Add);
         k = end;
     }
-    // Group changes whose -U3 context would touch into one hunk.
-    let mut hunks: Vec<Hunk> = Vec::new();
-    let mut k = 0;
-    while k < rows.len() {
-        if rows[k].kind == Kind::Context {
-            k += 1;
-            continue;
-        }
-        let start = k;
-        let mut end = k;
-        while end < rows.len() {
-            if rows[end].kind != Kind::Context {
-                end += 1;
-                continue;
-            }
-            let gap = rows[end..]
-                .iter()
-                .take_while(|r| r.kind == Kind::Context)
-                .count();
-            if end + gap < rows.len() && gap <= 2 * context {
-                end += gap;
-            } else {
-                break;
-            }
-        }
-        let lo = start.saturating_sub(context);
-        let hi = (end + context).min(rows.len());
-        let span = &rows[lo..hi];
-        let old: Vec<u32> = span.iter().filter_map(|r| r.old).collect();
-        let new: Vec<u32> = span.iter().filter_map(|r| r.new).collect();
-        let index = hunks.len();
-        for row in &mut rows[start..end] {
-            row.hunk = Some(index);
-        }
-        hunks.push(Hunk {
-            rows: start..end,
-            old_start: old.first().copied().unwrap_or(0),
-            old_len: old.len() as u32,
-            new_start: new.first().copied().unwrap_or(0),
-            new_len: new.len() as u32,
-        });
-        k = end;
-    }
-    FileDiff { rows, hunks }
+    FileDiff::from_rows(rows, context)
 }
 
 /// One side of a split row. `None` is a filler: no line on this side.
@@ -293,6 +336,9 @@ pub fn split_emphasis(diff: &FileDiff, split: &[SplitRow]) -> Vec<Option<std::op
     out
 }
 
+/// The most pairs of lines [`emphasis`] compares in one run of changes.
+pub const EMPHASIS_PAIRS: usize = 40_000;
+
 /// Word-level emphasis per row (unified view). In each run of changes, a deleted line is paired with the next
 /// added line that keeps at least half of it (common prefix + suffix); unpaired lines get none,
 /// so a rewritten line is not painted from end to end.
@@ -311,6 +357,12 @@ pub fn emphasis(diff: &FileDiff) -> Vec<Option<std::ops::Range<usize>>> {
             .map_or(rows.len(), |p| k + p);
         let dels: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Del).collect();
         let adds: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Add).collect();
+        // Pairing looks at every deleted line against the added ones: a run of thousands of
+        // lines each (a regenerated file) is left without emphasis rather than stall the UI.
+        if dels.len().saturating_mul(adds.len()) > EMPHASIS_PAIRS {
+            k = end;
+            continue;
+        }
         let mut next = 0;
         for &d in &dels {
             for (t, &a) in adds.iter().enumerate().skip(next) {
@@ -398,6 +450,39 @@ mod tests {
         assert_eq!((e[y1].clone(), e[note].clone()), (None, None));
         // The unified view pairs them by likeness instead.
         assert!(emphasis(&d)[y1].is_some());
+    }
+
+    #[test]
+    fn from_rows_groups_hunks_as_diff_does() {
+        let d = diff(BASE, HEAD, 3);
+        let again = FileDiff::from_rows(d.rows.clone(), 3);
+        assert_eq!(again.hunks, d.hunks);
+        assert_eq!(again.rows, d.rows);
+    }
+
+    #[test]
+    fn rows_are_found_by_either_line_number() {
+        let d = diff(BASE, HEAD, 3);
+        let n1 = d.rows.iter().position(|r| r.text == "N1").unwrap();
+        assert_eq!(d.row_of_new(14), Some(n1));
+        let n = d.rows.iter().position(|r| r.text == "n").unwrap();
+        assert_eq!(d.row_of_old(14), Some(n));
+        assert_eq!(d.rows[d.row_of_old(3).unwrap()].text, "c");
+        assert_eq!(d.rows[d.row_of_new(3).unwrap()].text, "C");
+        for line in 1..=17 {
+            assert_eq!(d.rows[d.row_of_new(line).unwrap()].new, Some(line));
+        }
+        assert_eq!((d.row_of_new(18), d.row_of_old(0)), (None, None));
+    }
+
+    #[test]
+    fn a_huge_run_of_changes_gets_no_emphasis() {
+        let base: String = (0..300).map(|i| format!("let a{i} = 1;\n")).collect();
+        let head: String = (0..300).map(|i| format!("let a{i} = 2;\n")).collect();
+        let d = diff(&base, &head, 3);
+        assert!(emphasis(&d).iter().all(|e| e.is_none()));
+        let d = diff("let a = 1;\n", "let a = 2;\n", 3);
+        assert!(emphasis(&d).iter().any(|e| e.is_some()));
     }
 
     #[test]

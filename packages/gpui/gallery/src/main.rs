@@ -1,9 +1,11 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme lievre|slate] [--page components|diff|code]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme lievre|slate] [--page components|diff|code|unified]
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
 //!                                              --measure prints the time to the first frame and the memory, and quits
+//!   lievre-gpui-gallery --page unified [--measure]
+//!                                              a 9000-line diff in UnifiedDiff (one column, colored)
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture)
 mod gallery;
@@ -55,7 +57,12 @@ fn args() -> Result<Args, String> {
                     "components" => Page::Components,
                     "diff" => Page::Diff,
                     "code" => Page::Code,
-                    v => return Err(format!("--page {v} は components・diff・code のどれか")),
+                    "unified" => Page::Unified,
+                    v => {
+                        return Err(format!(
+                            "--page {v} は components・diff・code・unified のどれか"
+                        ));
+                    }
                 }
             }
             "--report" => out.report = true,
@@ -160,7 +167,7 @@ mod capture {
     /// would show with Window::render_to_image. No screen recording permission is needed.
     pub fn run(dir: PathBuf, cx: &mut App) {
         std::fs::create_dir_all(&dir).expect("書き出し先を作れない");
-        for page in [Page::Components, Page::Diff, Page::Code] {
+        for page in [Page::Components, Page::Diff, Page::Code, Page::Unified] {
             let (w, h) = page.size();
             let bounds = Bounds {
                 origin: point(px(-10000.0), px(-10000.0)),
@@ -190,6 +197,9 @@ mod capture {
                     Gallery::scroll(&views, cx);
                     if let Some(code) = gallery.read(cx).code.clone() {
                         Gallery::select_sample(&code, cx);
+                    }
+                    if let Some(diff) = gallery.read(cx).unified_diff.clone() {
+                        Gallery::select_unified_sample(&diff, cx);
                     }
                     cx.update_window(any, |_, window, cx| {
                         window.refresh();

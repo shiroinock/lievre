@@ -156,25 +156,33 @@ fn clamp(text: &str, i: usize) -> usize {
     i
 }
 
-/// One run of a line to draw: its bytes, its syntax token (none: the default color) and whether
-/// it is selected.
+/// One run of a line to draw: its bytes, its syntax token (none: the default color), whether
+/// it is selected, and whether it is the changed middle of a diff line (the word emphasis).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub range: Range<usize>,
     pub token: Option<Token>,
     pub selected: bool,
+    pub emphasized: bool,
 }
 
-/// The runs of a line `text`: the syntax spans, cut where the selection starts and ends. Only
-/// runs with a color or the selection are returned; the rest is drawn in the default color.
-pub fn runs(text: &str, spans: &[Span], selected: Option<Range<usize>>) -> Vec<Run> {
+/// The runs of a line `text`: the syntax spans, cut where the selection and the emphasis start
+/// and end. Only runs with a color, the selection or the emphasis are returned; the rest is
+/// drawn in the default color.
+pub fn runs(
+    text: &str,
+    spans: &[Span],
+    selected: Option<Range<usize>>,
+    emphasis: Option<Range<usize>>,
+) -> Vec<Run> {
     let selected = selected.map(|r| clamp(text, r.start)..clamp(text, r.end));
+    let emphasis = emphasis.map(|r| clamp(text, r.start)..clamp(text, r.end));
     let mut cuts: Vec<usize> = vec![0, text.len()];
     for span in spans {
         cuts.push(clamp(text, span.range.start));
         cuts.push(clamp(text, span.range.end));
     }
-    if let Some(r) = &selected {
+    for r in selected.iter().chain(&emphasis) {
         cuts.push(r.start);
         cuts.push(r.end);
     }
@@ -190,17 +198,20 @@ pub fn runs(text: &str, spans: &[Span], selected: Option<Range<usize>>) -> Vec<R
             .iter()
             .find(|s| s.range.start <= range.start && range.end <= s.range.end)
             .map(|s| s.token);
-        let is_selected = selected
-            .as_ref()
-            .is_some_and(|r| r.start <= range.start && range.end <= r.end);
-        if token.is_none() && !is_selected {
+        let inside = |r: &Option<Range<usize>>| {
+            r.as_ref()
+                .is_some_and(|r| r.start <= range.start && range.end <= r.end)
+        };
+        let (is_selected, is_emphasized) = (inside(&selected), inside(&emphasis));
+        if token.is_none() && !is_selected && !is_emphasized {
             continue;
         }
         match out.last_mut() {
             Some(last)
                 if last.range.end == range.start
                     && last.token == token
-                    && last.selected == is_selected =>
+                    && last.selected == is_selected
+                    && last.emphasized == is_emphasized =>
             {
                 last.range.end = range.end
             }
@@ -208,6 +219,7 @@ pub fn runs(text: &str, spans: &[Span], selected: Option<Range<usize>>) -> Vec<R
                 range,
                 token,
                 selected: is_selected,
+                emphasized: is_emphasized,
             }),
         }
     }
@@ -276,6 +288,26 @@ mod tests {
     }
 
     #[test]
+    fn runs_cut_at_the_emphasis_too() {
+        let text = "let x = 1;";
+        let spans = [Span {
+            range: 0..3,
+            token: Token::Keyword,
+        }];
+        let runs = runs(text, &spans, Some(0..2), Some(8..9));
+        assert_eq!(
+            runs.iter()
+                .map(|r| (r.range.clone(), r.selected, r.emphasized))
+                .collect::<Vec<_>>(),
+            [
+                (0..2, true, false),
+                (2..3, false, false),
+                (8..9, false, true)
+            ]
+        );
+    }
+
+    #[test]
     fn runs_cut_colors_at_the_selection() {
         let text = "let ab = 1;";
         let spans = [
@@ -288,29 +320,33 @@ mod tests {
                 token: Token::Number,
             },
         ];
-        let runs = runs(text, &spans, Some(2..6));
+        let runs = runs(text, &spans, Some(2..6), None);
         assert_eq!(
             runs,
             [
                 Run {
                     range: 0..2,
                     token: Some(Token::Keyword),
-                    selected: false
+                    selected: false,
+                    emphasized: false
                 },
                 Run {
                     range: 2..3,
                     token: Some(Token::Keyword),
-                    selected: true
+                    selected: true,
+                    emphasized: false
                 },
                 Run {
                     range: 3..6,
                     token: None,
-                    selected: true
+                    selected: true,
+                    emphasized: false
                 },
                 Run {
                     range: 9..10,
                     token: Some(Token::Number),
-                    selected: false
+                    selected: false,
+                    emphasized: false
                 },
             ]
         );

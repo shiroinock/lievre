@@ -6,14 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, HighlightStyle,
+    App, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
     InteractiveElement, IntoElement, KeyBinding, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Pixels, Point, Render, ScrollStrategy, SharedString, Styled,
-    StyledText, TextLayout, UniformListScrollHandle, Window, actions, div, px, uniform_list,
+    MouseMoveEvent, ParentElement, Pixels, Point, Render, ScrollStrategy, SharedString, Stateful,
+    Styled, StyledText, TextLayout, UniformListScrollHandle, Window, actions, div, px,
+    uniform_list,
 };
 
 use super::{ActiveTheme, hsla, mono};
 use crate::core::code::{Position, Selection, Tabs, runs};
+use crate::core::color::Color;
 use crate::core::line;
 use crate::core::syntax::{self, Span, Syntax};
 use crate::tokens::{Palette, radius, text, weight};
@@ -21,9 +23,9 @@ use crate::tokens::{Palette, radius, text, weight};
 /// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
 pub const ROW: f32 = 24.0;
 /// The mono face's half-width advance at 14.4px (Lievre Term JP: half an em).
-const CELL: f32 = text::MONO_MIN / 2.0;
+pub const CELL: f32 = text::MONO_MIN / 2.0;
 /// Space between the numbers and the code.
-const NUMBER_GAP: f32 = 12.0;
+pub const NUMBER_GAP: f32 = 12.0;
 
 /// The key context CodeView's bindings live in.
 pub const CONTEXT: &str = "LievreCodeView";
@@ -69,6 +71,68 @@ pub struct CodeView {
 }
 
 impl EventEmitter<CodeViewEvent> for CodeView {}
+
+/// A view whose lines are pressed and dragged over to select (CodeView, UnifiedDiff): what
+/// [`line_row`] calls back.
+pub(crate) trait Selecting: 'static + Sized {
+    fn press(
+        &mut self,
+        at: Position,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    );
+    fn drag(&mut self, at: Position, cx: &mut Context<Self>);
+    fn selecting(&self) -> bool;
+}
+
+/// One row of selectable text, 24px high: pressing it starts a selection at the source byte
+/// under the pointer and moving with the button held extends it. The caller adds the children
+/// (the gutter and the text drawn with `layout`).
+pub(crate) fn line_row<V: Selecting>(
+    view: Entity<V>,
+    id: &'static str,
+    i: usize,
+    layout: TextLayout,
+    tabs: Tabs,
+) -> Stateful<Div> {
+    let (down, moved) = (view.clone(), view);
+    let (layout_down, layout_moved) = (layout.clone(), layout);
+    let (tabs_down, tabs_moved) = (tabs.clone(), tabs);
+    div()
+        .id((id, i))
+        .flex()
+        .w_full()
+        .h(px(ROW))
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            let at = position_in(&layout_down, &tabs_down, i, event.position);
+            down.update(cx, |this, cx| this.press(at, event, window, cx));
+        })
+        .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
+            if event.pressed_button != Some(MouseButton::Left) {
+                return;
+            }
+            let at = position_in(&layout_moved, &tabs_moved, i, event.position);
+            moved.update(cx, |this, cx| {
+                if this.selecting() {
+                    this.drag(at, cx);
+                }
+            });
+        })
+}
+
+/// The selection as bytes of the drawn line `i` (tabs as spaces), for a source line `len` bytes long.
+pub(crate) fn shown_selection(
+    selection: Option<Selection>,
+    i: usize,
+    len: usize,
+    tabs: &Tabs,
+) -> Option<Range<usize>> {
+    selection
+        .and_then(|s| s.range_in(i, len))
+        .map(|r| tabs.shown(r.start)..tabs.shown(r.end))
+}
 
 impl Focusable for CodeView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -188,6 +252,16 @@ impl CodeView {
         );
     }
 
+    fn number_width(&self) -> f32 {
+        gutter_width(self.lines.len())
+    }
+}
+
+impl Selecting for CodeView {
+    fn selecting(&self) -> bool {
+        self.selecting
+    }
+
     fn press(
         &mut self,
         at: Position,
@@ -217,10 +291,6 @@ impl CodeView {
             cx.notify();
         }
     }
-
-    fn number_width(&self) -> f32 {
-        gutter_width(self.lines.len())
-    }
 }
 
 /// The width of the number gutter for `lines` lines: the gap on its left, the widest line number
@@ -230,21 +300,31 @@ pub fn gutter_width(lines: usize) -> f32 {
     NUMBER_GAP + digits.max(3.0) * CELL + NUMBER_GAP
 }
 
-/// The highlights of one line: syntax colors, and the selection's ground.
-fn highlights(
+/// The highlights of one line: syntax colors, the word emphasis's ground (`emphasis`: the bytes
+/// and the color) and the selection's ground, which is drawn over the emphasis.
+pub(crate) fn highlights(
     p: &Palette,
     text: &str,
     spans: &[Span],
     selected: Option<Range<usize>>,
+    emphasis: Option<(Range<usize>, Color)>,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
-    runs(text, spans, selected)
+    let (emphasis, ground) = emphasis.map_or((None, None), |(r, c)| (Some(r), Some(c)));
+    runs(text, spans, selected, emphasis)
         .into_iter()
         .map(|run| {
+            let background = if run.selected {
+                Some(p.selected)
+            } else if run.emphasized {
+                ground
+            } else {
+                None
+            };
             (
                 run.range,
                 HighlightStyle {
                     color: run.token.map(|t| hsla(t.color(p))),
-                    background_color: run.selected.then(|| hsla(p.selected)),
+                    background_color: background.map(hsla),
                     ..Default::default()
                 },
             )
@@ -272,61 +352,42 @@ impl Render for CodeView {
             range
                 .map(|i| {
                     let (text, tabs) = &shown[i];
-                    let selected = selection
-                        .and_then(|s| s.range_in(i, lines[i].len()))
-                        .map(|r| tabs.shown(r.start)..tabs.shown(r.end));
+                    let selected = shown_selection(selection, i, lines[i].len(), tabs);
                     let in_selection = selected.is_some();
                     let styled = StyledText::new(text.clone()).with_highlights(highlights(
                         &p,
                         text,
                         spans.get(i).map_or(&[][..], |s| s),
                         selected,
+                        None,
                     ));
-                    let layout = styled.layout().clone();
-                    let (down, moved) = (view.clone(), view.clone());
-                    let (layout_down, layout_moved) = (layout.clone(), layout);
-                    let (tabs_down, tabs_moved) = (tabs.clone(), tabs.clone());
-                    div()
-                        .id(("code-line", i))
-                        .flex()
-                        .w_full()
-                        .h(px(ROW))
-                        .cursor_text()
-                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                            let at = position_in(&layout_down, &tabs_down, i, event.position);
-                            down.update(cx, |this, cx| this.press(at, event, window, cx));
-                        })
-                        .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
-                            if event.pressed_button != Some(MouseButton::Left) {
-                                return;
-                            }
-                            let at = position_in(&layout_moved, &tabs_moved, i, event.position);
-                            moved.update(cx, |this, cx| {
-                                if this.selecting {
-                                    this.drag(at, cx);
-                                }
-                            });
-                        })
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(number_width))
-                                .pr(px(NUMBER_GAP))
-                                .flex()
-                                .justify_end()
-                                // On a selected line the number is muted: subtle is under 4.5:1
-                                // on selected in Paper (hunk-review#1「外観」).
-                                .text_color(hsla(if in_selection { p.muted } else { p.subtle }))
-                                .child(SharedString::from((i + 1).to_string())),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .child(styled),
-                        )
+                    line_row(
+                        view.clone(),
+                        "code-line",
+                        i,
+                        styled.layout().clone(),
+                        tabs.clone(),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(number_width))
+                            .pr(px(NUMBER_GAP))
+                            .flex()
+                            .justify_end()
+                            // On a selected line the number is muted: subtle is under 4.5:1
+                            // on selected in Paper (hunk-review#1「外観」).
+                            .text_color(hsla(if in_selection { p.muted } else { p.subtle }))
+                            .child(SharedString::from((i + 1).to_string())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(styled),
+                    )
                 })
                 .collect::<Vec<_>>()
         })

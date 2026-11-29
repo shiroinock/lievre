@@ -17,6 +17,7 @@ use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
 use lievre_gpui::ui::tracked::Tracked;
+use lievre_gpui::ui::unified::{UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,6 +25,7 @@ pub enum Page {
     Components,
     Diff,
     Code,
+    Unified,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -36,13 +38,14 @@ impl Page {
             Page::Components => "components",
             Page::Diff => "diff",
             Page::Code => "code",
+            Page::Unified => "unified",
         }
     }
     pub fn size(&self) -> (f32, f32) {
         match self {
             Page::Components => (1200.0, 1000.0),
             Page::Diff => (1200.0, 480.0),
-            Page::Code => (1200.0, 760.0),
+            Page::Code | Page::Unified => (1200.0, 760.0),
         }
     }
 }
@@ -56,6 +59,9 @@ pub struct Gallery {
     code_name: SharedString,
     code_language: Option<Language>,
     pressed: Option<Position>,
+    /// The unified page's view (the 9000-line diff), and where it was last pressed.
+    pub unified_diff: Option<Entity<UnifiedDiff>>,
+    unified_pressed: Option<(Option<u32>, Option<u32>)>,
 }
 
 impl Gallery {
@@ -81,11 +87,44 @@ impl Gallery {
             code_name: SharedString::default(),
             code_language: None,
             pressed: None,
+            unified_diff: None,
+            unified_pressed: None,
         };
         if page == Page::Code {
             gallery.open_code(cx);
         }
+        if page == Page::Unified {
+            gallery.open_unified(cx);
+        }
         gallery
+    }
+
+    /// The 9000-line diff in UnifiedDiff, colored from both files.
+    fn open_unified(&mut self, cx: &mut Context<Self>) {
+        let t = std::time::Instant::now();
+        let (base, head, diff) = samples::long_diff();
+        let rows = diff.rows.len();
+        let hunks = diff.hunks.len();
+        let view = cx.new(|cx| UnifiedDiff::new(diff, cx));
+        crate::measure::note(&format!(
+            "{rows} 行・{hunks} hunk の差分を組んだ（{:.0} ms）",
+            t.elapsed().as_secs_f64() * 1000.0
+        ));
+        let t = std::time::Instant::now();
+        let syntax = Syntax::new(Language::TypeScript);
+        view.update(cx, |v, cx| v.highlight(&base, &head, &syntax, cx));
+        crate::measure::note(&format!(
+            "base と head を色分けした（{:.0} ms）",
+            t.elapsed().as_secs_f64() * 1000.0
+        ));
+        cx.subscribe(&view, |this, _, event, cx| {
+            if let UnifiedDiffEvent::Pressed { old, new, .. } = event {
+                this.unified_pressed = Some((*old, *new));
+                cx.notify();
+            }
+        })
+        .detach();
+        self.unified_diff = Some(view);
     }
 
     fn open_code(&mut self, cx: &mut Context<Self>) {
@@ -442,6 +481,66 @@ impl Gallery {
     }
 }
 
+impl Gallery {
+    /// Scrolls the diff to a rewritten line and selects across it, for the capture.
+    #[cfg(feature = "capture")]
+    pub fn select_unified_sample(view: &Entity<UnifiedDiff>, cx: &mut App) {
+        use lievre_gpui::core::code::Selection;
+        view.update(cx, |view, cx| {
+            // fn307: its return line is rewritten (a deleted and an added row).
+            let Some(row) = view.diff().row_of_old(307 * 3 + 2) else {
+                return;
+            };
+            view.scroll_to_line(row.saturating_sub(4), cx);
+            view.select(
+                Some(Selection {
+                    anchor: Position::new(row + 1, 2),
+                    head: Position::new(row + 2, 1),
+                }),
+                cx,
+            );
+        });
+    }
+
+    /// UnifiedDiff over the 9000-line diff, with its size and where it was pressed.
+    fn unified_page(&self, cx: &App) -> impl IntoElement {
+        let p = cx.palette();
+        let Some(view) = self.unified_diff.clone() else {
+            return div();
+        };
+        let (rows, hunks) = {
+            let v = view.read(cx);
+            (v.row_count(), v.diff().hunks.len())
+        };
+        let info = format!("sample.ts · {rows} 行 · {hunks} hunk · TypeScript");
+        let side = |n: Option<u32>| n.map_or("なし".to_string(), |n| format!("{n} 行"));
+        let pressed = self
+            .unified_pressed
+            .map(|(old, new)| format!("押した行：base {} · head {}", side(old), side(new)))
+            .unwrap_or_else(|| "押した行：なし".into());
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(space::S3))
+            .child(
+                div()
+                    .font(mono(weight::REGULAR))
+                    .text_size(px(text::MONO_MIN))
+                    .text_color(hsla(p.muted))
+                    .child(info),
+            )
+            .child(div().flex_1().min_h_0().child(view))
+            .child(
+                div()
+                    .text_size(px(text::SM))
+                    .text_color(hsla(p.muted))
+                    .child(pressed),
+            )
+    }
+}
+
 /// L6: names and short marks, no sentences.
 fn status_bar(cx: &App) -> impl IntoElement {
     let p = cx.palette();
@@ -515,6 +614,7 @@ impl Render for Gallery {
                     .into_any_element()
             }
             Page::Code => self.code_page(cx).into_any_element(),
+            Page::Unified => self.unified_page(cx).into_any_element(),
         };
         div()
             .size_full()

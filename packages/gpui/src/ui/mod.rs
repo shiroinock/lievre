@@ -7,6 +7,7 @@ pub mod kbd;
 pub mod tabs;
 pub mod text;
 pub mod tracked;
+pub mod unified;
 
 use std::{borrow::Cow, path::PathBuf, sync::Arc};
 

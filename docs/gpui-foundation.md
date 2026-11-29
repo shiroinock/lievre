@@ -124,6 +124,24 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 - **タブ**：GPUI の字はタブを広げないので、4桁ごとの位置（日本語の字は2桁）まで空白にして描き、押した位置と写す文字はもとのバイトで返します（`core::code::Tabs`）。
 - **作っていないもの**：検索、横に長い行の横スクロール（今は切っている）、ドラッグで画面の外へ出たときの送り、選んだ空の行の印、色分けを UI の外で回すこと（`set_spans` の口だけ用意した）。
 
+## 5.2 1列の差分の全文（UnifiedDiff）
+
+| テーマ | lievre                                        | slate                                        |
+| ------ | --------------------------------------------- | -------------------------------------------- |
+| Paper  | ![](gpui-foundation/unified-lievre-paper.png) | ![](gpui-foundation/unified-slate-paper.png) |
+| Ink    | ![](gpui-foundation/unified-lievre-ink.png)   | ![](gpui-foundation/unified-slate-ink.png)   |
+
+9000 行の `.ts`（`long_ts`）の 50 関数ごとに、戻り値の行を1つ書き直し、注釈を1行足し、関数を1つ消した差分（9120 行・180 hunk、`gallery/src/samples.rs` の `long_diff`）を、書き直した行のあたりまで流し、2行ほどを選んだ状態です。
+
+- **UnifiedDiff（L1 の最初の形）**：`ui::unified`。呼び出し側が `core::diff::FileDiff`（行と hunk）を渡して作り、差分は自分で取りません（試作の `DiffView::new(base, head)` の LCS は n×m の表で、9000×9000 行だと 300 MB を超えるため）。`FileDiff::from_rows` は、並べた行から `git diff -U3` と同じまとめ方で hunk を組みます。
+- **行**：CodeView と同じ 24px の行（行の描き方・選択・押した位置は CodeView と分け合う）。行番号の溝は古い・新しいの2列で、印の欄（`−` は `danger`、`+` は `success`）、消した行は `danger-soft`、足した行は `success-soft` の地。語の強調（`diff-del-emphasis`・`diff-add-emphasis`）は 4節の1列と同じ組み方で、一続きの変更の中の行の組が 40000 を超えると付けません（組を探すのが行の数の積になるため）。
+- **色分け**：`highlight(base, head, syntax)` で base と head の全文を色分けし、消した行は base の、ほかの行は head の、その行の番号の色を引きます（行だけを色分けすると、複数行の文字列や注釈の途中で色が崩れるため）。UI の外で回すなら、`Syntax::highlight` の結果を `set_spans` に渡します。1000 バイトを超える行（minify したものなど）は1色で描きます（`set_color_limit` で変える。`None` で全部の行を色分け）。
+- **選ぶ・写す・送る**：CodeView と同じ（ドラッグとシフトのクリック、⌘C / Ctrl+C、⌘A / Ctrl+A、`scroll_to_line`）。位置の行は差分の行の番号で、写すのは行の中身だけ（印と番号は入れない）。押したときの `UnifiedDiffEvent::Pressed` には、その行の base と head の行番号も入れます（定義へ飛ぶとき、どちらのファイルを引くかを決めるため）。行番号から行を引くのは `FileDiff::row_of_new`・`row_of_old`。
+- **hunk の溝**：`show_hunks(true)` で、4節の溝（チェックと `+` の sticky）を行番号の左に出します（既定は出さない。hunk-review の段1では使わず、段2で足す）。チェックを替えると `UnifiedDiffEvent::Viewed` が出ます。
+- **試作の DiffView**：残します。左右の差分（L8）と、1列｜左右の切り替え（L9）の見本と配置の検査がまだこれを使うためです。溝の層（`Gutter`）は UnifiedDiff と分け合う形にしました。左右を UnifiedDiff と同じ土台（呼び出し側が渡す `FileDiff`・色分け・選択）に寄せるのは、L8 を作るときにします。
+- **測った値**（aarch64-darwin、`lievre-gpui-gallery --page unified --measure`）：起動から最初の絵まで 0.32 秒（その起動の1回目だけ 1.05 秒）。そのうち差分の組み立てが 2 ms、base と head の色分けが 139〜140 ms。最初の絵の 0.5 秒あとの RSS は 136 MB で、CodeView のページ（同じ手元で 0.30 秒・131 MB）より 5 MB 多いだけです。
+- **作っていないもの**：左右（L8）、横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作、選択が足した行・消した行に重なったときの地（T3。いまは字の下だけ `selected`）。
+
 ## 6. テーマと外観
 
 - 既定は OS の外観に従います（`--theme system`）。起動したときは `App::window_appearance()` を読み、開いたままの切り替えは `Window::observe_window_appearance` で受けて、テーマの global を替えて `refresh_windows()` で描き直します。色はテーマから引くので、部品を作り直す必要はありません。`--theme paper|ink` で固定できます。

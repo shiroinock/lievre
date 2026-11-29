@@ -29,6 +29,7 @@ use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
+use lievre_gpui::ui::unified::{self, UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{LievreTheme, mono, sans, sans_palt};
 
 /// 測る細かさ。GPUI は四角と下線を装置の画素に丸めるので、4 倍で 0.25px ごとに読む。
@@ -923,6 +924,207 @@ fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
 }
 
+/// UnifiedDiff：行は 24px、古い・新しいの行番号はどちらも欄の右から 12px 手前で右に寄せ、
+/// コードは印の欄のすぐ右から。日本語の行の字面の枠は行の上下の中央。hunk の溝を出すと、
+/// チェックは溝の左右と hunk の1行目の上下の中央で、コードは溝の分だけ右へ。
+fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let base = "const a = 1;\n// 日本語の注釈\nreturn a;\nend;\n";
+    let head = "const a = 2;\n// 日本語の注釈\nreturn a;\n\tb;\nend;\n";
+    let diff = lievre_gpui::core::diff::diff(base, head, 3);
+    for hunks in [false, true] {
+        let view = bench.cx.new(|cx| {
+            let mut v = UnifiedDiff::new(diff.clone(), cx);
+            v.show_hunks(hunks, cx);
+            v
+        });
+        let shot = bench.shoot({
+            let view = view.clone();
+            move |_, _| {
+                div()
+                    .w(px(520.0))
+                    .h(px(240.0))
+                    .child(view.clone())
+                    .into_any_element()
+            }
+        });
+        let frame = largest(&shot.quads).expect("UnifiedDiff の枠");
+        let list = inner(&frame);
+        let lead = if hunks { GUTTER } else { 0.0 };
+        let number = unified::number_width(3);
+        let old_right = list.origin.x + lead + code_view::NUMBER_GAP + number;
+        let new_right = old_right + number;
+        let code_left = list.origin.x + unified::code_left(3, hunks);
+        let font = mono(weight::REGULAR);
+        let (descent, _) = bench.shape("日本語", &font, text::MONO_MIN);
+        // 行：消した 1、足した 1、文脈 2（日本語）、文脈 3、足した 4（タブ）、文脈 5。
+        let what = if hunks { "溝あり" } else { "溝なし" };
+        for (i, (label, old, new)) in [
+            ("消した行", true, false),
+            ("足した行", false, true),
+            ("文脈の行", true, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let top = list.origin.y + i as f32 * ROW;
+            let in_row: Vec<Line> = shot
+                .lines
+                .iter()
+                .copied()
+                .filter(|l| l.underline > top && l.underline < top + ROW)
+                .collect();
+            let mut problems = Vec::new();
+            for (right, present, side) in [(old_right, old, "古い"), (new_right, new, "新しい")]
+            {
+                let found = in_row
+                    .iter()
+                    .copied()
+                    .filter(|l| l.right <= right + 1.0 && l.left >= right - number)
+                    .max_by(|a, b| a.right.total_cmp(&b.right));
+                match (found, present) {
+                    (Some(n), true) => {
+                        let gap = right - n.right;
+                        // 右に寄せた数字の右は、字の箱の切り上げで最大 1px 広くなる（CodeView と同じ）。
+                        if !(-TOL_X..=1.0).contains(&(gap - code_view::NUMBER_GAP)) {
+                            problems
+                                .push(format!("{side}行番号の右の余白 {gap:.2}px が 12px でない"));
+                        }
+                    }
+                    (None, true) => problems.push(format!("{side}行番号が無い（{in_row:?}）")),
+                    (Some(n), false) => {
+                        problems.push(format!("{side}行番号があるはずのない行にある（{n:?}）"))
+                    }
+                    (None, false) => {}
+                }
+            }
+            let code = in_row
+                .iter()
+                .copied()
+                .filter(|l| l.left >= code_left - 0.5)
+                .min_by(|a, b| a.left.total_cmp(&b.left))
+                .unwrap_or_else(|| panic!("{label} のコード（{in_row:?}）"));
+            if (code.left - code_left).abs() > TOL_X {
+                problems.push(format!(
+                    "コードの左端が印の欄の右端から {:.2}px ずれている",
+                    code.left - code_left
+                ));
+            }
+            let (t, b) = face(&code, descent, text::MONO_MIN);
+            let mut row = Row {
+                name: format!("UnifiedDiff {what} {label}"),
+                height: ROW,
+                l: 0.0,
+                r: 0.0,
+                t: t - top,
+                b: top + ROW - b,
+                problems,
+            };
+            center_rules(&mut row, false, i == 2);
+            rows.push(row);
+        }
+        if hunks {
+            let check = shot
+                .quads
+                .iter()
+                .copied()
+                .find(|q| q.bounds.size.width == 16.0 && q.bounds.size.height == 16.0)
+                .expect("hunk のチェックの箱");
+            let b = check.bounds;
+            let row_top = list.origin.y;
+            let mut row = Row {
+                name: "UnifiedDiff 溝あり hunk のチェック".into(),
+                height: b.size.height,
+                l: b.origin.x - list.origin.x,
+                r: list.origin.x + GUTTER - (b.origin.x + b.size.width),
+                t: b.origin.y - row_top,
+                b: row_top + ROW - (b.origin.y + b.size.height),
+                problems: Vec::new(),
+            };
+            center_rules(&mut row, true, true);
+            rows.push(row);
+            continue;
+        }
+
+        // 操作：足した行の「2」を押して、日本語の行の「注」の後ろまで引き、写す。
+        let pressed: Rc<RefCell<Vec<UnifiedDiffEvent>>> = Rc::default();
+        bench.cx.update(|_, cx| {
+            let pressed = pressed.clone();
+            cx.subscribe(&view, move |_, event, _| {
+                pressed.borrow_mut().push(event.clone())
+            })
+            .detach();
+        });
+        let cell = code_view::CELL;
+        let at = |row: usize, cells: usize| {
+            gpui::point(
+                px(code_left + cells as f32 * cell + 1.0),
+                px(list.origin.y + (row as f32 + 0.5) * ROW),
+            )
+        };
+        let none = gpui::Modifiers::default();
+        bench
+            .cx
+            .simulate_mouse_down(at(1, 10), gpui::MouseButton::Left, none);
+        bench
+            .cx
+            .simulate_mouse_move(at(2, 13), gpui::MouseButton::Left, none);
+        bench
+            .cx
+            .simulate_mouse_up(at(2, 13), gpui::MouseButton::Left, none);
+        bench.cx.update(|_, cx| code_view::init(cx));
+        bench.cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-c"
+        } else {
+            "ctrl-c"
+        });
+        let copied = bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard())
+            .and_then(|item| item.text());
+        let mut problems = Vec::new();
+        let expected = "2;\n// 日本語の注";
+        if copied.as_deref() != Some(expected) {
+            problems.push(format!("写した文字が {copied:?}（{expected:?} のはず）"));
+        }
+        let first = pressed.borrow().first().cloned();
+        if !matches!(
+            first,
+            Some(UnifiedDiffEvent::Pressed { position, old: None, new: Some(1), .. })
+                if position == lievre_gpui::core::code::Position::new(1, 10)
+        ) {
+            problems.push(format!(
+                "押した位置のイベントが {first:?}（2行目・10 バイト目・head の 1 行のはず）"
+            ));
+        }
+        // タブは4字の空白に描き、押した位置はもとのバイトで返す（「\tb;」の「b」は 1 バイト目）。
+        bench
+            .cx
+            .simulate_mouse_down(at(4, 4), gpui::MouseButton::Left, none);
+        bench
+            .cx
+            .simulate_mouse_up(at(4, 4), gpui::MouseButton::Left, none);
+        let last = pressed.borrow().last().cloned();
+        if !matches!(
+            last,
+            Some(UnifiedDiffEvent::Pressed { position, old: None, new: Some(4), .. })
+                if position == lievre_gpui::core::code::Position::new(4, 1)
+        ) {
+            problems.push(format!(
+                "タブの後ろを押した位置が {last:?}（5行目の 1 バイト目・head の 4 行のはず）"
+            ));
+        }
+        rows.push(Row {
+            name: "UnifiedDiff 押して選んで写す".into(),
+            height: 0.0,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+    }
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -936,6 +1138,7 @@ fn main() -> ExitCode {
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
+    unified_diff(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");
