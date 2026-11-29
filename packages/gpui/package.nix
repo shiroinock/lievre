@@ -71,11 +71,13 @@ rustPlatform.buildRustPackage {
   '';
   # macOS: gpui_platform's runtime_shaders (Cargo.toml) compiles the Metal shaders at run time,
   # so Xcode's metal is not needed and the build stays pure.
+  # `--measure` reads the memory with ps. On Linux it comes from procps; on macOS it is the OS's
+  # /bin/ps (nixpkgs' ps lacks the entitlement to read another field than its own: `rss` fails).
   postFixup = ''
     wrapProgram $out/bin/lievre-gpui-gallery \
       --set-default LIEVRE_FONT_DIR ${fonts} \
-      --prefix PATH : ${lib.makeBinPath [ ps ]} \
-      ${lib.optionalString stdenv.hostPlatform.isLinux "--suffix LD_LIBRARY_PATH : ${lib.makeLibraryPath linuxLibs}"}
+      ${lib.optionalString stdenv.hostPlatform.isLinux "--suffix LD_LIBRARY_PATH : ${lib.makeLibraryPath linuxLibs}"} \
+      ${lib.optionalString stdenv.hostPlatform.isLinux "--prefix PATH : ${lib.makeBinPath [ ps ]}"}
   '';
   passthru = { inherit fonts; };
   meta = {
