@@ -399,7 +399,14 @@ impl Gallery {
         );
         let pressed = self
             .pressed
-            .map(|at| format!("押した位置：{} 行 {} 桁", at.line + 1, at.column + 1))
+            .map(|at| {
+                // column is a byte; show the characters before it, as an editor counts.
+                let chars = view
+                    .read(cx)
+                    .line(at.line)
+                    .map_or(0, |l| l.get(..at.column).map_or(0, |t| t.chars().count()));
+                format!("押した位置：{} 行 {} 字目", at.line + 1, chars + 1)
+            })
             .unwrap_or_else(|| "押した位置：なし".into());
         let key = if cfg!(target_os = "macos") {
             "⌘C"

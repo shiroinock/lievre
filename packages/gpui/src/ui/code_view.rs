@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use super::{ActiveTheme, hsla, mono};
-use crate::core::code::{Position, Selection, runs};
+use crate::core::code::{Position, Selection, Tabs, runs};
 use crate::core::line;
 use crate::core::syntax::{self, Span, Syntax};
 use crate::tokens::{Palette, radius, text, weight};
@@ -55,7 +55,11 @@ pub enum CodeViewEvent {
 }
 
 pub struct CodeView {
+    /// The source lines (what the owner and the clipboard get).
     lines: Arc<Vec<SharedString>>,
+    /// The lines as drawn (tabs as spaces), with the map back to the source bytes.
+    shown: Arc<Vec<(SharedString, Tabs)>>,
+    /// The syntax colors, in the drawn lines' bytes.
     spans: Arc<Vec<Vec<Span>>>,
     selection: Option<Selection>,
     /// The pointer is held down and moving extends the selection.
@@ -77,6 +81,7 @@ impl CodeView {
     pub fn new(source: &str, syntax: Option<&Syntax>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             lines: Arc::default(),
+            shown: Arc::default(),
             spans: Arc::default(),
             selection: None,
             selecting: false,
@@ -87,18 +92,48 @@ impl CodeView {
         view
     }
 
-    /// Replaces the text (the selection is dropped).
+    /// Replaces the text (the selection is dropped). Coloring runs here, on the caller's thread:
+    /// about 80 ms for 9000 lines of TypeScript. For a much larger file, pass `None` and color
+    /// it off the UI thread with [`Syntax::highlight`], then hand the result to [`Self::set_spans`].
     pub fn set_text(&mut self, source: &str, syntax: Option<&Syntax>) {
         self.lines = Arc::new(
             syntax::lines(source)
                 .map(|l| SharedString::from(l.to_string()))
                 .collect(),
         );
-        self.spans = Arc::new(match syntax {
-            Some(syntax) => syntax.highlight(source),
-            None => Vec::new(),
-        });
+        self.shown = Arc::new(
+            self.lines
+                .iter()
+                .map(|l| {
+                    let (text, tabs) = Tabs::expand(l);
+                    (SharedString::from(text), tabs)
+                })
+                .collect(),
+        );
         self.selection = None;
+        self.set_spans(syntax.map(|s| s.highlight(source)).unwrap_or_default());
+    }
+
+    /// Sets the syntax colors (from [`Syntax::highlight`] on the same text), as bytes of each
+    /// source line. An empty list draws the text in one color.
+    pub fn set_spans(&mut self, spans: Vec<Vec<Span>>) {
+        let shown = &self.shown;
+        self.spans = Arc::new(
+            spans
+                .into_iter()
+                .enumerate()
+                .map(|(i, line)| match shown.get(i) {
+                    Some((_, tabs)) if tabs != &Tabs::default() => line
+                        .into_iter()
+                        .map(|s| Span {
+                            range: tabs.shown(s.range.start)..tabs.shown(s.range.end),
+                            token: s.token,
+                        })
+                        .collect(),
+                    _ => line,
+                })
+                .collect(),
+        );
     }
 
     pub fn line_count(&self) -> usize {
@@ -215,11 +250,11 @@ fn highlights(
         .collect()
 }
 
-/// The text position under the pointer, in a line drawn with `layout`. Left of the text (the
+/// The source position under the pointer, in a line drawn with `layout`. Left of the text (the
 /// gutter) is column 0; right of it is the end of the line.
-fn position_in(layout: &TextLayout, line: usize, point: Point<Pixels>) -> Position {
-    let column = layout.index_for_position(point).unwrap_or_else(|i| i);
-    Position::new(line, column)
+fn position_in(layout: &TextLayout, tabs: &Tabs, line: usize, point: Point<Pixels>) -> Position {
+    let shown = layout.index_for_position(point).unwrap_or_else(|i| i);
+    Position::new(line, tabs.source(shown))
 }
 
 impl Render for CodeView {
@@ -227,14 +262,17 @@ impl Render for CodeView {
         let p = *cx.palette();
         let view = cx.entity();
         let lines = self.lines.clone();
+        let shown = self.shown.clone();
         let spans = self.spans.clone();
         let selection = self.selection;
         let number_width = self.number_width();
         let list = uniform_list("code-lines", lines.len(), move |range, _, _| {
             range
                 .map(|i| {
-                    let text = &lines[i];
-                    let selected = selection.and_then(|s| s.range_in(i, text.len()));
+                    let (text, tabs) = &shown[i];
+                    let selected = selection
+                        .and_then(|s| s.range_in(i, lines[i].len()))
+                        .map(|r| tabs.shown(r.start)..tabs.shown(r.end));
                     let in_selection = selected.is_some();
                     let styled = StyledText::new(text.clone()).with_highlights(highlights(
                         &p,
@@ -245,6 +283,7 @@ impl Render for CodeView {
                     let layout = styled.layout().clone();
                     let (down, moved) = (view.clone(), view.clone());
                     let (layout_down, layout_moved) = (layout.clone(), layout);
+                    let (tabs_down, tabs_moved) = (tabs.clone(), tabs.clone());
                     div()
                         .id(("code-line", i))
                         .flex()
@@ -252,14 +291,14 @@ impl Render for CodeView {
                         .h(px(ROW))
                         .cursor_text()
                         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                            let at = position_in(&layout_down, i, event.position);
+                            let at = position_in(&layout_down, &tabs_down, i, event.position);
                             down.update(cx, |this, cx| this.press(at, event, window, cx));
                         })
                         .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
                             if event.pressed_button != Some(MouseButton::Left) {
                                 return;
                             }
-                            let at = position_in(&layout_moved, i, event.position);
+                            let at = position_in(&layout_moved, &tabs_moved, i, event.position);
                             moved.update(cx, |this, cx| {
                                 if this.selecting {
                                     this.drag(at, cx);

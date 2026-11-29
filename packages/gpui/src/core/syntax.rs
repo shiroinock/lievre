@@ -126,7 +126,7 @@ impl Language {
         let ext = path.rsplit_once('.').map(|(_, e)| e)?;
         Language::all()
             .into_iter()
-            .find(|l| l.extensions().contains(&ext))
+            .find(|l| l.extensions().iter().any(|e| e.eq_ignore_ascii_case(ext)))
     }
 
     pub fn extensions(self) -> &'static [&'static str] {
@@ -406,6 +406,27 @@ mod tests {
         assert_eq!(spans.len(), 5);
         assert_eq!(Language::from_path("src/a.ts"), Some(Language::TypeScript));
         assert_eq!(Language::from_path("README"), None);
+        assert_eq!(Language::from_path("App.TSX"), Some(Language::Tsx));
+        // TypeScript brings JavaScript with it.
+        assert_eq!(Language::from_path("a.mjs"), Some(Language::JavaScript));
+    }
+
+    #[cfg(feature = "lang-typescript")]
+    #[test]
+    fn tsx_and_javascript_build_and_color_tags() {
+        for language in [Language::Tsx, Language::JavaScript] {
+            let spans = Syntax::new(language).highlight("const a = <App title=\"x\" />;\n");
+            assert!(
+                spans[0].iter().any(|s| s.token == Token::Keyword),
+                "{language:?}: {:?}",
+                spans[0]
+            );
+            assert!(
+                spans[0].iter().any(|s| s.token == Token::String),
+                "{language:?}: {:?}",
+                spans[0]
+            );
+        }
     }
 
     #[cfg(feature = "lang-ruby")]

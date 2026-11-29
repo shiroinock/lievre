@@ -31,6 +31,6 @@ tree-sitter-ruby = { version = "0.23.1", optional = true }
 [features]
 default = []
 # TypeScript and TSX (their queries build on JavaScript's, so JavaScript comes with them).
-lang-typescript = ["dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
+lang-typescript = ["dep:tree-sitter-typescript", "lang-javascript"]
 lang-javascript = ["dep:tree-sitter-javascript"]
 lang-ruby = ["dep:tree-sitter-ruby"]

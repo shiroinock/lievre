@@ -69,16 +69,79 @@ impl Selection {
     pub fn text<S: AsRef<str>>(&self, lines: &[S]) -> String {
         let (start, end) = self.ordered();
         let mut out = String::new();
-        for line in start.line..=end.line.min(lines.len().saturating_sub(1)) {
+        let Some(last) = lines.len().checked_sub(1) else {
+            return out;
+        };
+        // A selection past the last line ends at the end of the last line.
+        let end_line = end.line.min(last);
+        for line in start.line..=end_line {
             let text = lines[line].as_ref();
             if let Some(range) = self.range_in(line, text.len()) {
                 out.push_str(&text[clamp(text, range.start)..clamp(text, range.end)]);
             }
-            if line < end.line {
+            if line < end_line {
                 out.push('\n');
             }
         }
         out
+    }
+}
+
+/// How many columns a tab stands for.
+pub const TAB: usize = 4;
+
+/// Where a line's bytes are once its tabs are drawn as spaces (GPUI's text does not expand
+/// tabs). Positions the user sees are in the drawn text; positions the owner gets are in the
+/// source, so a press or a copy is never off by the expansion.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tabs {
+    /// For each source byte (and the end), its byte in the drawn text. Empty for a line with no
+    /// tab, where both are the same.
+    map: Vec<usize>,
+}
+
+impl Tabs {
+    /// The drawn text of `source` (each tab up to the next multiple of [`TAB`] characters) and
+    /// the map back.
+    pub fn expand(source: &str) -> (String, Tabs) {
+        if !source.contains('\t') {
+            return (source.to_string(), Tabs::default());
+        }
+        let mut out = String::with_capacity(source.len() + 8);
+        let mut map = Vec::with_capacity(source.len() + 1);
+        let mut column = 0;
+        for c in source.chars() {
+            let at = out.len();
+            map.extend(std::iter::repeat_n(at, c.len_utf8()));
+            if c == '\t' {
+                let n = TAB - column % TAB;
+                out.extend(std::iter::repeat_n(' ', n));
+                column += n;
+            } else {
+                out.push(c);
+                column += 1;
+            }
+        }
+        map.push(out.len());
+        (out, Tabs { map })
+    }
+
+    /// A source byte's place in the drawn text.
+    pub fn shown(&self, source: usize) -> usize {
+        if self.map.is_empty() {
+            source
+        } else {
+            self.map[source.min(self.map.len() - 1)]
+        }
+    }
+
+    /// The source byte drawn at or just before `shown` (inside a tab: the tab itself).
+    pub fn source(&self, shown: usize) -> usize {
+        if self.map.is_empty() {
+            shown
+        } else {
+            self.map.partition_point(|&s| s <= shown).saturating_sub(1)
+        }
     }
 }
 
@@ -176,6 +239,30 @@ mod tests {
         assert_eq!(sel((0, 6), (2, 6)).text(&lines), "a = 1;\n\n日本");
         // A column inside a character is taken back to its start.
         assert_eq!(sel((2, 0), (2, 4)).text(&lines), "日");
+    }
+
+    #[test]
+    fn a_selection_past_the_end_stops_at_the_last_line() {
+        assert_eq!(sel((0, 0), (5, 0)).text::<&str>(&[]), "");
+        assert_eq!(sel((0, 1), (9, 0)).text(&["ab", "cd"]), "b\ncd");
+    }
+
+    #[test]
+    fn tabs_are_drawn_as_spaces_and_mapped_back() {
+        let (shown, tabs) = Tabs::expand("\tif x {\n");
+        assert_eq!(shown, "    if x {\n");
+        assert_eq!(tabs.shown(1), 4);
+        assert_eq!(tabs.source(4), 1);
+        // Inside the spaces of a tab is the tab.
+        assert_eq!(tabs.source(2), 0);
+        let (shown, tabs) = Tabs::expand("ab\tc");
+        assert_eq!(shown, "ab  c");
+        assert_eq!((tabs.shown(3), tabs.source(4)), (4, 3));
+        let (shown, tabs) = Tabs::expand("plain");
+        assert_eq!(
+            (shown.as_str(), tabs.shown(3), tabs.source(3)),
+            ("plain", 3, 3)
+        );
     }
 
     #[test]

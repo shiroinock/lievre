@@ -15,6 +15,7 @@
   vulkan-loader,
   fontconfig,
   freetype,
+  ps,
 }:
 let
   fontList = lib.importJSON ./fonts.json;
@@ -73,6 +74,7 @@ rustPlatform.buildRustPackage {
   postFixup = ''
     wrapProgram $out/bin/lievre-gpui-gallery \
       --set-default LIEVRE_FONT_DIR ${fonts} \
+      --prefix PATH : ${lib.makeBinPath [ ps ]} \
       ${lib.optionalString stdenv.hostPlatform.isLinux "--suffix LD_LIBRARY_PATH : ${lib.makeLibraryPath linuxLibs}"}
   '';
   passthru = { inherit fonts; };

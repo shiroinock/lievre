@@ -776,7 +776,7 @@ fn kbds(bench: &mut Bench, rows: &mut Vec<Row>) {
 /// CodeView：行は 24px、行番号は溝の右から 12px 手前で右に寄せ、コードは溝のすぐ右から。
 /// 字面の枠（日本語の行で測る）は行の上下の中央。
 fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
-    const SOURCE: &str = "const a = 1;\n// 日本語の注釈\nreturn a;\n";
+    const SOURCE: &str = "const a = 1;\n// 日本語の注釈\nreturn a;\n\tb;\n";
     let view = bench.cx.new(|cx| CodeView::new(SOURCE, None, cx));
     let shot = bench.shoot({
         let view = view.clone();
@@ -790,7 +790,7 @@ fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
     let frame = largest(&shot.quads).expect("CodeView の枠");
     let list = inner(&frame);
-    let gutter = code_view::gutter_width(4);
+    let gutter = code_view::gutter_width(5);
     let font = mono(weight::REGULAR);
     let (descent, _) = bench.shape("日本語", &font, text::MONO_MIN);
     for (i, label) in ["1", "2", "3"].into_iter().enumerate() {
@@ -893,6 +893,23 @@ fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
     ) {
         problems.push(format!(
             "押した位置のイベントが {first:?}（1行目の 6 バイト目のはず）"
+        ));
+    }
+    // タブは4字の空白に描き、押した位置はもとのバイトで返す（4行目の「b」は 1 バイト目）。
+    bench
+        .cx
+        .simulate_mouse_down(at(3, 4), gpui::MouseButton::Left, none);
+    bench
+        .cx
+        .simulate_mouse_up(at(3, 4), gpui::MouseButton::Left, none);
+    let last = pressed.borrow().last().cloned();
+    if !matches!(
+        last,
+        Some(code_view::CodeViewEvent::Pressed { position, .. })
+            if position == lievre_gpui::core::code::Position::new(3, 1)
+    ) {
+        problems.push(format!(
+            "タブの後ろを押した位置が {last:?}（4行目の 1 バイト目のはず）"
         ));
     }
     rows.push(Row {
