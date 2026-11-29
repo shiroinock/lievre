@@ -23,10 +23,12 @@ use lievre_gpui::core::line;
 use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
+use lievre_gpui::ui::checkbox::{self, Checkbox, GutterCheckbox};
 use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
+use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
-use lievre_gpui::ui::{LievreTheme, sans, sans_palt};
+use lievre_gpui::ui::{LievreTheme, mono, sans, sans_palt};
 
 /// 測る細かさ。GPUI は四角と下線を装置の画素に丸めるので、4 倍で 0.25px ごとに読む。
 const SCALE: f32 = 4.0;
@@ -632,6 +634,144 @@ fn headings(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// Checkbox（DESIGN.md「余白と配置」5）：20px の箱は、ラベルの1行目の字面の枠の上下の中央に置く。
+/// 箱とラベルの間は 8px。ラベルが2行に折り返しても、箱は1行目に付く。
+fn checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
+    const LONG: &str = "見た hunk を隠して、まだ見ていない hunk だけを並べる";
+    for (name, label, checked, disabled, wrap) in [
+        ("切", "見た hunk を隠す", false, false, None),
+        ("入", "PR 外も開く", true, false, None),
+        ("押せない", "下書きを残す", false, true, None),
+        ("折り返し", LONG, false, false, Some(160.0)),
+    ] {
+        let shot = bench.shoot(move |_, _| {
+            div()
+                .when_some(wrap, |el, w| el.w(px(w)))
+                .child(
+                    Checkbox::new("c", label)
+                        .checked(checked)
+                        .disabled(disabled),
+                )
+                .into_any_element()
+        });
+        let font = sans(weight::REGULAR);
+        let (descent, _) = bench.shape("見", &font, text::MD);
+        let b = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| q.bounds.size.width == checkbox::BOX && q.bounds.size.height == checkbox::BOX)
+            .unwrap_or_else(|| panic!("Checkbox {name}：20px の箱が無い（{:?}）", shot.quads))
+            .bounds;
+        let first = shot
+            .lines
+            .iter()
+            .copied()
+            .min_by(|a, b| a.underline.total_cmp(&b.underline))
+            .expect("ラベルの字");
+        let (top, bottom) = face(&first, descent, text::MD);
+        let mut problems = Vec::new();
+        let gap = first.left - (b.origin.x + b.size.width);
+        if (gap - tokens::space::S2).abs() > TOL_X {
+            problems.push(format!("箱とラベルの間 {gap:.2}px が 8px でない"));
+        }
+        // 英字と和字は別の下線になるので、行の数はベースラインの数で数える。
+        let mut baselines: Vec<f32> = shot.lines.iter().map(|l| l.underline).collect();
+        baselines.sort_by(f32::total_cmp);
+        baselines.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        if wrap.is_some() && baselines.len() < 2 {
+            problems.push("ラベルが折り返していない".into());
+        }
+        let mut row = Row {
+            name: format!("Checkbox {name}"),
+            height: b.size.height,
+            l: 0.0,
+            r: 0.0,
+            t: top - b.origin.y,
+            b: b.origin.y + b.size.height - bottom,
+            problems,
+        };
+        center_rules(&mut row, false, true);
+        rows.push(row);
+    }
+}
+
+/// GutterCheckbox（L10）：16px の箱は、24×24 の押せる範囲の上下左右の中央。
+fn gutter_checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (name, checked) in [("切", false), ("入", true)] {
+        let shot = bench.shoot(move |_, _| {
+            // 押せる範囲が見えるように、試験の側で地を敷く。
+            div()
+                .bg(gpui::white())
+                .child(GutterCheckbox::new("g", "12〜14 行の hunk").checked(checked))
+                .into_any_element()
+        });
+        let target = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| {
+                q.bounds.size.width == checkbox::GUTTER_TARGET
+                    && q.bounds.size.height == checkbox::GUTTER_TARGET
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "GutterCheckbox {name}：24px の押せる範囲が無い（{:?}）",
+                    shot.quads
+                )
+            })
+            .bounds;
+        let b = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| {
+                q.bounds.size.width == checkbox::GUTTER_BOX
+                    && q.bounds.size.height == checkbox::GUTTER_BOX
+            })
+            .unwrap_or_else(|| panic!("GutterCheckbox {name}：16px の箱が無い（{:?}）", shot.quads))
+            .bounds;
+        let problems = Vec::new();
+        let mut row = Row {
+            name: format!("GutterCheckbox {name}"),
+            height: target.size.height,
+            l: b.origin.x - target.origin.x,
+            r: target.origin.x + target.size.width - (b.origin.x + b.size.width),
+            t: b.origin.y - target.origin.y,
+            b: target.origin.y + target.size.height - (b.origin.y + b.size.height),
+            problems,
+        };
+        center_rules(&mut row, true, true);
+        rows.push(row);
+    }
+}
+
+/// Kbd：高さ 20px、幅は 20px 以上、左右は 4px。字は英字なので左右の中央だけを見る。
+fn kbds(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for key in ["j", "Esc", "Space"] {
+        let mut row = measure_label(
+            bench,
+            format!("Kbd「{key}」（左右だけ）"),
+            key,
+            mono(weight::REGULAR),
+            text::MONO_MIN,
+            largest,
+            move |_, _| Kbd::new(key).into_any_element(),
+        );
+        if row.height != kbd::HEIGHT {
+            row.problems
+                .push(format!("高さ {}px が 20px でない", row.height));
+        }
+        // 1文字は min-width で 20px の中央、長い語は左右 4px（枠の内側から）。
+        if key.len() > 1 && (row.l - tokens::space::S1).abs() > TOL_X {
+            row.problems
+                .push(format!("左の余白 {:.2}px が 4px でない", row.l));
+        }
+        center_rules(&mut row, true, false);
+        rows.push(row);
+    }
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -641,6 +781,9 @@ fn main() -> ExitCode {
     tabs(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
+    checkboxes(&mut bench, &mut rows);
+    gutter_checkboxes(&mut bench, &mut rows);
+    kbds(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");

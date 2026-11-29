@@ -4,21 +4,22 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, HighlightStyle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement,
-    Styled, StyledText, UniformListDecoration, UniformListScrollHandle, WeakEntity, Window, div,
+    AnyElement, App, Bounds, Context, Entity, HighlightStyle, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled,
+    StyledText, UniformListDecoration, UniformListScrollHandle, WeakEntity, Window, div,
     prelude::FluentBuilder, px, uniform_list,
 };
 
+use super::checkbox::GutterCheckbox;
 use super::{ActiveTheme, hsla, mono, sans};
 use crate::core::diff::{self, FileDiff, Kind, SplitRow};
 use crate::core::line;
-use crate::tokens::{Palette, radius, space, text, weight};
+use crate::tokens::{Palette, radius, text, weight};
 
 /// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
 pub const ROW: f32 = 24.0;
 /// The hunk gutter: wide enough for a 24×24 target (WCAG 2.5.8).
-pub const GUTTER: f32 = 24.0;
+pub const GUTTER: f32 = super::checkbox::GUTTER_TARGET;
 const NUMBER: f32 = 4.0 * 7.2 + 12.0;
 const SIGN: f32 = 2.0 * 7.2;
 
@@ -287,14 +288,13 @@ impl UniformListDecoration for Gutter {
             // band is shorter than the controls).
             let y = top.max(offset).min((bottom - CONTROLS).max(top));
             let view = self.view.clone();
-            let toggle = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+            let toggle = move |checked: bool, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| {
-                    this.viewed[i] = !this.viewed[i];
+                    this.viewed[i] = checked;
                     cx.notify();
                 })
                 .ok();
             };
-            let header = band.header.clone();
             layer = layer.child(
                 div()
                     .absolute()
@@ -303,75 +303,17 @@ impl UniformListDecoration for Gutter {
                     .w(px(GUTTER))
                     .flex()
                     .flex_col()
-                    .child(checkbox(
-                        &p,
-                        i,
-                        band.viewed,
-                        band.label.clone(),
-                        header,
-                        toggle,
-                    ))
+                    .child(
+                        GutterCheckbox::new(("hunk-check", i), band.label.clone())
+                            .checked(band.viewed)
+                            .tooltip(band.header.clone())
+                            .on_toggle(toggle),
+                    )
                     .child(comment_button(&p, i)),
             );
         }
         layer.into_any_element()
     }
-}
-
-/// L10: a checkbox with no visible label. 16px box inside a 24px target; the name carries the
-/// range, the tooltip carries the @@ line.
-fn checkbox(
-    p: &Palette,
-    i: usize,
-    checked: bool,
-    label: SharedString,
-    header: SharedString,
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let box_ = div()
-        .size(px(16.0))
-        .rounded(px(radius::SM))
-        .border_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .font(sans(weight::BOLD))
-        .text_size(px(12.0))
-        .line_height(px(16.0));
-    let box_ = if checked {
-        box_.bg(hsla(p.accent))
-            .border_color(hsla(p.accent))
-            .text_color(hsla(p.on_accent))
-            .child("✓")
-    } else {
-        box_.bg(hsla(p.surface_raised))
-            .border_color(hsla(p.border_strong))
-    };
-    div()
-        .id(("hunk-check", i))
-        .role(gpui::Role::CheckBox)
-        .aria_label(label)
-        .aria_toggled(if checked {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
-        })
-        .focusable()
-        .size(px(GUTTER))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(radius::SM))
-        .border_2()
-        .border_color(gpui::transparent_black())
-        .focus_visible({
-            let focus = hsla(p.focus);
-            move |s| s.border_color(focus)
-        })
-        .cursor_pointer()
-        .on_click(on_click)
-        .tooltip(move |_, cx| cx.new(|_| Tip(header.clone())).into())
-        .child(box_)
 }
 
 fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
@@ -380,6 +322,7 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         .role(gpui::Role::Button)
         .aria_label("コメント")
         .focusable()
+        .tab_stop(true)
         .size(px(GUTTER))
         .flex()
         .items_center()
@@ -400,23 +343,6 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         .font(sans(weight::BOLD))
         .text_size(px(text::BASE))
         .child("+")
-}
-
-struct Tip(SharedString);
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = cx.palette();
-        div()
-            .px(px(space::S2))
-            .py(px(space::S1))
-            .rounded(px(radius::SM))
-            .bg(hsla(p.text))
-            .text_color(hsla(p.surface))
-            .font(mono(weight::REGULAR))
-            .text_size(px(text::MONO_MIN))
-            .child(self.0.clone())
-    }
 }
 
 /// L9: the 1列|左右 switch.

@@ -8,7 +8,9 @@ use crate::samples;
 use lievre_gpui::core::line;
 use lievre_gpui::tokens::{self, radius, space, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
+use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
+use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
 use lievre_gpui::ui::tracked::Tracked;
@@ -30,7 +32,7 @@ impl Page {
     }
     pub fn size(&self) -> (f32, f32) {
         match self {
-            Page::Components => (1200.0, 900.0),
+            Page::Components => (1200.0, 1000.0),
             Page::Diff => (1200.0, 480.0),
         }
     }
@@ -181,7 +183,8 @@ fn components(cx: &App) -> impl IntoElement {
                         .child(Badge::new("PR 外"))
                         .child(Badge::new("ruby-lsp ✓").tone(Tone::Success)),
                 ),
-        );
+        )
+        .child(checks(cx));
     let right = div()
         .flex()
         .flex_col()
@@ -253,6 +256,61 @@ fn components(cx: &App) -> impl IntoElement {
         )
         .child(panel("下の帯", cx).child(status_bar(cx)));
     div().flex().gap(px(space::S4)).child(left).child(right)
+}
+
+/// Checkbox, the gutter's GutterCheckbox (L10) and Kbd. The gutter boxes have no visible
+/// label; their names (the hunk's range) are read by screen readers.
+fn checks(cx: &App) -> impl IntoElement {
+    let p = cx.palette();
+    let key = |keys: &[&'static str], what: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(space::S1))
+            .children(keys.iter().map(|k| Kbd::new(*k)))
+            .child(
+                div()
+                    .ml(px(space::S1))
+                    .text_size(px(text::SM))
+                    .text_color(hsla(p.muted))
+                    .child(what),
+            )
+    };
+    panel("チェックとキー", cx)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(space::S6))
+                .gap_y(px(space::S2))
+                .child(Checkbox::new("c1", "見た hunk を隠す"))
+                .child(Checkbox::new("c2", "PR 外も開く").checked(true))
+                .child(Checkbox::new("c3", "下書きを残す").disabled(true))
+                .child(
+                    Checkbox::new("c4", "入りのまま固定")
+                        .checked(true)
+                        .disabled(true),
+                )
+                .child(Checkbox::new("c5", "フォーカス").show_focus()),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(space::S4))
+                .child(
+                    div()
+                        .flex()
+                        .bg(hsla(p.surface_sunken))
+                        .rounded(px(radius::SM))
+                        .child(GutterCheckbox::new("g1", "12〜14 行の hunk"))
+                        .child(GutterCheckbox::new("g2", "20〜21 行の hunk").checked(true))
+                        .child(GutterCheckbox::new("g4", "40 行の hunk").show_focus()),
+                )
+                .child(key(&["j", "k"], "次・前の hunk"))
+                .child(key(&["Space"], "見た"))
+                .child(key(&["⌃-"], "戻る")),
+        )
 }
 
 /// L6: names and short marks, no sentences.

@@ -1,7 +1,7 @@
 // The GPUI gallery's "components" page, drawn with @lievre/react. ?scheme=lievre|slate&theme=paper|ink
 import { createRoot } from 'react-dom/client';
 import type { CSSProperties, ReactNode } from 'react';
-import { Badge, Button, Heading, LievreProvider, Tabs, Text } from '@lievre/react';
+import { Badge, Button, Checkbox, Heading, Kbd, LievreProvider, Tabs, Text } from '@lievre/react';
 import '@lievre/react-styles/fonts.css';
 import '@lievre/react-styles/lievre.css';
 import slate from '../../schemes/slate.json';
@@ -52,7 +52,7 @@ function App() {
       style={{
         boxSizing: 'border-box',
         width: 1200,
-        minHeight: 900,
+        minHeight: 1000,
         padding: 24,
         display: 'flex',
         flexDirection: 'column',
@@ -113,6 +113,32 @@ function App() {
               <Badge>下書き 1</Badge>
               <Badge>PR 外</Badge>
               <Badge tone="success">ruby-lsp ✓</Badge>
+            </div>
+          </Panel>
+          {/* React has no GutterCheckbox (L10) yet; only the focus of the button above is shown. */}
+          <Panel title="チェックとキー">
+            <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 24, rowGap: 8 }}>
+              <Checkbox label="見た hunk を隠す" />
+              <Checkbox label="PR 外も開く" checked />
+              <Checkbox label="下書きを残す" disabled />
+              <Checkbox label="入りのまま固定" checked disabled />
+              <Checkbox label="フォーカス" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 13 }}>
+              {(
+                [
+                  [['j', 'k'], '次・前の hunk'],
+                  [['Space'], '見た'],
+                  [['⌃-'], '戻る'],
+                ] as const
+              ).map(([keys, what]) => (
+                <span key={what} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  {keys.map((k) => (
+                    <Kbd key={k}>{k}</Kbd>
+                  ))}
+                  <span style={{ marginLeft: 4, color: 'var(--lv-muted)' }}>{what}</span>
+                </span>
+              ))}
             </div>
           </Panel>
         </div>
