@@ -69,7 +69,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `l
 ```
 
 - キーは `tokens.json` と同じで、`--lv-` を付けない。
-- 値は `#rrggbb`、同じモードの別のトークンを指す `var(--lv-名前)` のどちらか。透明度つきの `#rrggbbaa` は `overlay` にだけ許す。コントラストは不透明な6桁で測るので、文字の色が透けると、測った比と画面が食い違うため。スキーマと `check` の両方で止める。別名の書き方は `tokens.json` と同じにし、新しい書き方を増やさない。
+- 値は `#rrggbb`、同じモードの別のトークンを指す `var(--lv-名前)` のどちらか。透明度つきの `#rrggbbaa` は `overlay` にだけ許す。コントラストは不透明な6桁で測るので、文字の色が透けると、測った比と画面が食い違うため。透明度つきの値をじかに書いたものはスキーマと `check` で、別名で透明度つきの色を指したもの（`"text": "var(--lv-overlay)"`）は `check` で止める（JSON Schema では別名の行き先までは見られない）。読み込む側（TypeScript と Rust）も `check` と同じく別名をたどって見る。別名の書き方は `tokens.json` と同じにし、新しい書き方を増やさない。
 - `name` は設定やファイル名で選ぶ名前（英小文字と `-`）。`title` は画面に出す名前。
 - `lievre` は配色の形の版。形を変えるときに上げる。
 - Design Tokens の形（`{"$type": "color", "$value": "…"}`）にはしない。`tokens.json` は交換用なのでその形ですが、配色は人が手で直すものなので、平らな形のほうが書きやすく、差分も読みやすいためです。
@@ -88,7 +88,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `l
 
 ### 1.4 生成の決め方
 
-シードは、地と強調の2つの色と、枠の扱いだけにします。
+シードは、地と強調の色と、枠の扱い、それに省ける状態の色だけにします。
 
 ```json
 {
@@ -193,8 +193,8 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 **推しは b を主にし、c も受ける**（`scheme` は名前か JSON のどちらも取る）。
 
 - `scheme` が名前なら、`data-scheme="slate"` を付けるだけ。CSS は `.lievre[data-scheme='slate']` と `.lievre[data-scheme='slate'][data-theme='ink']` に値を持つ。Ink の側も 34 個を全部書く。差分だけにすると、書いていないトークンで `.lievre[data-scheme='slate']` と既定の `.lievre[data-theme='ink']` が同じ詳細度・同じ層で並び、CSS を読み込む順で既定の Ink の値が混ざるため。
-- `scheme` が JSON なら、Provider が `checkScheme` で検査し、通れば今のテーマの側の値を `style` の CSS 変数（`--lv-accent: …`）で当てる。テーマを入れ子で替えたら、入れ子の Provider がもう一方の側の値を当てる。落ちれば既定に戻して `console.error`。
-- ポータル（`PortalSurface`）は、今の `data-theme` と同じく、文脈から `data-scheme` と `style` を引き継ぐ。
+- `scheme` が JSON なら、Provider が `checkScheme` で検査し、通れば今のテーマの側の値を `style` の CSS 変数（`--lv-accent: …`）で当てる。落ちれば既定に戻して `console.error`。
+- 入れ子の Provider は、テーマを替えるかどうかにかかわらず、文脈から引き継いだ配色の今のテーマの側の値を、毎回自分の `style` に当てる。ポータル（`PortalSurface`）も、今の `data-theme` と同じく、文脈から `data-scheme` と `style` を引き継いで当てる。`tokens.css` は全部の `--lv-*` を `.lievre` の上で宣言し、入れ子の Provider もそれぞれ自分の `.lievre` を描くので、`density` や `family` だけを替える入れ子でも、当て直さないと既定の色に戻るため。名前で渡す道（`data-scheme`）も、ほかの props と同じく入れ子の Provider とポータルが引き継ぐ。
 - `scheme` を渡さなければ、DOM も CSS も今と1文字も変わらない（6 節）。
 - props の名前は `scheme` にする（決めたこと 2）。lievre の文書では「`scheme` は配色。明るい・暗いは `theme`」と決め、`LievreProvider` の説明（`/** */`、`llms.txt` に出る）にもそう書く。CSS の `color-scheme` は明暗の意味なので、`scheme` の説明には「CSS の `color-scheme` とは別のもの」と1行添える。
 - 経年と質感の試作：当面は既定の配色だけで効かせる（決めたこと 6）。既定でない配色を渡したときは、`wear` と `age` を `off`・`none` にし、開発中は `console.warn` で1度だけ知らせる。焼いた `age.css` と `wear.config.json` の `tones` が既定の配色の値を持つためで、配色に合わせて計算し直すのは試作の採否が決まってからにする。DESIGN.md と llms.txt の `wear`・`age` の説明に「既定の配色でだけ効く」と書く。

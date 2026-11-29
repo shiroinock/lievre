@@ -58,12 +58,19 @@ export function check(scheme) {
       const alias = ALIAS.exec(value)?.[1];
       if (alias !== undefined) {
         if (!NAMES.includes(alias)) shape.push(`${mode} ${name} の別名の先 ${alias} は lievre のトークンにない`);
-        else try { resolve(set, name); } catch (e) { shape.push(`${mode} ${e.message}`); }
+        else {
+          // An alias may not lead a solid token to a translucent one (text pointing at overlay).
+          let end;
+          try { end = resolve(set, name); } catch (e) { shape.push(`${mode} ${e.message}`); continue; }
+          if (!TRANSLUCENT.has(name) && !OPAQUE.test(end) && (WITH_ALPHA.test(end)))
+            shape.push(`${mode} ${name} の別名の先 ${alias} は透明度つきの ${end}。透明度つきは overlay だけ`);
+        }
       } else if (!(TRANSLUCENT.has(name) ? WITH_ALPHA : OPAQUE).test(value))
         shape.push(`${mode} ${name} の値 ${value} は ${TRANSLUCENT.has(name) ? '#rrggbb・#rrggbbaa' : '#rrggbb'}・var(--lv-…) のどれでもない`);
     }
   }
-  if (shape.length) return { shape, results: [] };
+  // A missing alias target is reported once, as missing.
+  if (shape.length) return { shape: [...new Set(shape)], results: [] };
   const results = [];
   for (const mode of MODES)
     for (const r of RULES) {
@@ -75,7 +82,8 @@ export function check(scheme) {
   return { shape, results };
 }
 
-const FIXED = new Set(['on-accent', 'on-frame', 'frame-selected', 'on-danger', 'surface-raised']);
+// Grounds stay put too (1.4 step 3), so a failing badge moves the status colour, not the card.
+const FIXED = new Set(['bg', 'surface', 'surface-raised', 'surface-sunken', 'on-accent', 'on-frame', 'frame-selected', 'on-danger']);
 /**
  * Moves one side of each failing pair in OKLCH lightness, keeping hue and chroma, until every rule
  * passes. The side that moves is the foreground, unless it is pinned (white, or a frame's light
@@ -83,6 +91,9 @@ const FIXED = new Set(['on-accent', 'on-frame', 'frame-selected', 'on-danger', '
  */
 export function suggest(scheme, rounds = 400) {
   const next = structuredClone(scheme);
+  // A scheme with shape errors has no pairs to fix; say so instead of returning nothing.
+  const { shape } = check(next);
+  if (shape.length) return { next, shape };
   for (let i = 0; i < rounds; i++) {
     // Pairs that must stay close go first: moving them changes what the others are measured on.
     const failing = check(next).results.filter((r) => !r.ok);
@@ -135,7 +146,8 @@ export function generate(seed) {
       out[mode][k] = fromOklch(L, c, s.hue) + v.slice(7);
     }
   }
-  const { next, changed, stuck } = suggest(out);
+  const { next, changed, stuck, shape } = suggest(out);
+  if (shape) throw new Error(shape.join('\n'));
   if (stuck) throw new Error(`直せない：${stuck.mode} ${stuck.fg} / ${stuck.bg}`);
   return { scheme: next, nudged: changed };
 }
@@ -188,7 +200,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(failed ? 1 : 0);
   } else if (command === 'suggest') {
     const scheme = read(files[0]);
-    const { changed, stuck } = suggest(scheme);
+    const { changed, stuck, shape } = suggest(scheme);
+    if (shape) {
+      console.log(`${scheme.name ?? basename(files[0], '.json')} ✗ 形`);
+      for (const line of shape) console.log(`  ${line}`);
+      process.exit(1);
+    }
     if (stuck) console.log(`直せない：${stuck.mode} ${stuck.fg} / ${stuck.bg}`);
     for (const c of changed ?? []) console.log(`${c.mode} ${c.k} ${c.from} → ${c.to}`);
   } else if (command === 'generate') {
