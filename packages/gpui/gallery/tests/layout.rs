@@ -1,0 +1,600 @@
+//! 配置の検査（DESIGN.md「余白と配置」の 3〜5）。React 版の `pnpm run test:layout` に当たるもの。
+//!
+//! 部品を GPUI のテスト用の窓に描き、描いたものから測る。
+//! - 箱：`Window::painted_quads()` の四角（地か線のあるもの）。枠の内側（線の幅を引いたところ）で測る。
+//! - 字：外側の div に下線を付けると、部品の中の字が下線を継ぐ。`Window::painted_underlines()` の
+//!   左端と幅が字の送りの範囲、上端からベースラインが分かる（GPUI は下線を
+//!   ベースライン + descent × 0.618 に引く）。上下は日本語の字面の枠（ベースラインの 0.88em 上から
+//!   0.12em 下）で測る（React 版の `inset(el, { face: true })` と同じ）。左右は送りの範囲で測る。
+//!
+//! 字の系は OS のもの（macOS は CoreText）を使う。書体は `$LIEVRE_FONT_DIR` から読み、
+//! 無ければ止まる（システムの書体で測っても、書体の側で直した中央そろえを確かめられないため）。
+//! macOS の platform（AppKit）は主スレッドで作るので、試験の枠（harness）を使わずに main で流す。
+use std::cell::RefCell;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, AppContext, Bounds, Context, Entity, Font, IntoElement, ParentElement, Render,
+    SharedString, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext, Window, div,
+    px, size,
+};
+use lievre_gpui::core::theme::{Mode, Theme};
+use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
+use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
+use lievre_gpui::ui::diff::{self as diff_ui, DiffView, ROW};
+use lievre_gpui::ui::tabs::{Tab, Tabs};
+use lievre_gpui::ui::{LievreTheme, sans};
+
+/// 測る細かさ。GPUI は四角と下線を装置の画素に丸めるので、4 倍で 0.25px ごとに読む。
+const SCALE: f32 = 4.0;
+/// DESIGN.md「余白と配置」4：上下は差の半分を 0.8px、左右は 0.5px 以内。
+const TOL_Y: f32 = 0.8;
+const TOL_X: f32 = 0.5;
+/// GPUI の下線の位置（text_system.rs の UNDERLINE_DESCENT_OFFSET_FACTOR）。
+const UNDERLINE_DESCENT: f32 = 0.618;
+/// 日本語の字面の枠の中央は、ベースラインの 0.38em 上（report.rs の「行の高さと字面の中央」）。
+const FACE_CENTER: f32 = 0.38;
+
+type Draw = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+struct Stage {
+    draw: Rc<RefCell<Draw>>,
+}
+
+impl Render for Stage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 下線は部品の中の字に継がれる。左上に寄せ、部品を縦横に伸ばさない。
+        div()
+            .flex()
+            .items_start()
+            .p(px(16.0))
+            .underline()
+            .child((self.draw.borrow())(window, cx))
+    }
+}
+
+/// 描いた四角（px）。同じ範囲の四角がいくつも出る（地と線、角の分）ので、まとめてから使う。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Quad {
+    bounds: Bounds<f32>,
+    border: f32,
+}
+
+/// 描いた字の1行（px）：送りの範囲と、下線の上端。
+#[derive(Clone, Copy, Debug)]
+struct Line {
+    left: f32,
+    right: f32,
+    underline: f32,
+}
+
+struct Shot {
+    quads: Vec<Quad>,
+    lines: Vec<Line>,
+}
+
+struct Bench {
+    cx: VisualTestContext,
+    stage: Entity<Stage>,
+    draw: Rc<RefCell<Draw>>,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let text_system = gpui_platform::current_platform(true).text_system();
+        let mut cx =
+            TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system);
+        let loaded = cx.update(lievre_gpui::ui::load_fonts);
+        let names = cx.update(|cx| cx.text_system().all_font_names());
+        for family in ["Lievre Sans", "Lievre Term JP"] {
+            assert!(
+                names.iter().any(|n| n == family),
+                "書体 {family} が無い（読めたもの：{loaded:?}）。LIEVRE_FONT_DIR に lievre-fonts の TTF を置く（nix develop .#gpui が指す）"
+            );
+        }
+        cx.update(|cx| cx.set_global(LievreTheme(Theme::new(SCHEMES[0].clone(), Mode::Paper))));
+        let draw: Rc<RefCell<Draw>> =
+            Rc::new(RefCell::new(Box::new(|_, _| div().into_any_element())));
+        let (stage, vcx) = cx.add_window_view({
+            let draw = draw.clone();
+            |_, _| Stage { draw }
+        });
+        vcx.simulate_scale_factor_change(SCALE);
+        let cx = vcx.clone();
+        Bench { cx, stage, draw }
+    }
+
+    fn set_theme(&mut self, density: Density) {
+        let mut theme = Theme::new(SCHEMES[0].clone(), Mode::Paper);
+        theme.density = density;
+        self.cx.update(|_, cx| cx.set_global(LievreTheme(theme)));
+    }
+
+    fn shoot(&mut self, draw: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Shot {
+        *self.draw.borrow_mut() = Box::new(draw);
+        let stage = self.stage.clone();
+        self.cx
+            .update(|_, cx| stage.update(cx, |_, cx| cx.notify()));
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| {
+            let k = window.scale_factor();
+            let mut quads: Vec<Quad> = Vec::new();
+            for q in window.painted_quads() {
+                let bounds = Bounds {
+                    origin: gpui::point(q.bounds.origin.x.0 / k, q.bounds.origin.y.0 / k),
+                    size: size(q.bounds.size.width.0 / k, q.bounds.size.height.0 / k),
+                };
+                let border = q.border_widths.top.0 / k;
+                // 地と線は別の四角で描かれるので、同じ範囲のものは1つにまとめる。
+                match quads.iter_mut().find(|q| q.bounds == bounds) {
+                    Some(q) => q.border = q.border.max(border),
+                    None => quads.push(Quad { bounds, border }),
+                }
+            }
+            let lines = window
+                .painted_underlines()
+                .into_iter()
+                .map(|u| Line {
+                    left: u.bounds.origin.x.0 / k,
+                    right: (u.bounds.origin.x.0 + u.bounds.size.width.0) / k,
+                    underline: u.bounds.origin.y.0 / k,
+                })
+                .collect();
+            Shot { quads, lines }
+        })
+    }
+
+    /// 字の descent と送りの幅（GPUI が描くときと同じ shape で組む）。
+    fn shape(&mut self, content: &str, font: &Font, size: f32) -> (f32, f32) {
+        let content = SharedString::from(content.to_string());
+        let run = TextRun {
+            len: content.len(),
+            font: font.clone(),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        self.cx.update(|window, _| {
+            let line = window
+                .text_system()
+                .shape_line(content, px(size), &[run], None);
+            (f32::from(line.descent), f32::from(line.width))
+        })
+    }
+}
+
+/// 測った1件。
+struct Row {
+    name: String,
+    height: f32,
+    /// 枠の内側から、字（左右は送り、上下は字面の枠）までの距離。
+    l: f32,
+    r: f32,
+    t: f32,
+    b: f32,
+    problems: Vec<String>,
+}
+
+impl Row {
+    fn dx(&self) -> f32 {
+        (self.l - self.r) / 2.0
+    }
+    fn dy(&self) -> f32 {
+        (self.t - self.b) / 2.0
+    }
+}
+
+/// 字が `size` px のとき、下線から字面の枠の上下を出す。
+fn face(line: &Line, descent: f32, size: f32) -> (f32, f32) {
+    let baseline = line.underline - descent * UNDERLINE_DESCENT;
+    let center = baseline - FACE_CENTER * size;
+    (center - size / 2.0, center + size / 2.0)
+}
+
+fn inner(q: &Quad) -> Bounds<f32> {
+    Bounds {
+        origin: gpui::point(q.bounds.origin.x + q.border, q.bounds.origin.y + q.border),
+        size: size(
+            q.bounds.size.width - 2.0 * q.border,
+            q.bounds.size.height - 2.0 * q.border,
+        ),
+    }
+}
+
+/// 箱の中に字が1行だけある部品（ボタン・印など）を測る。
+fn measure_label(
+    bench: &mut Bench,
+    name: String,
+    label: &'static str,
+    font: Font,
+    font_size: f32,
+    pick_box: impl Fn(&[Quad]) -> Option<Quad>,
+    draw: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+) -> Row {
+    let shot = bench.shoot(draw);
+    let (descent, width) = bench.shape(label, &font, font_size);
+    let mut problems = Vec::new();
+    let Some(quad) = pick_box(&shot.quads) else {
+        panic!("{name}：箱の四角が見つからない（{:?}）", shot.quads);
+    };
+    let inside: Vec<Line> = shot
+        .lines
+        .iter()
+        .copied()
+        .filter(|l| {
+            let b = quad.bounds;
+            l.left >= b.origin.x
+                && l.right <= b.origin.x + b.size.width
+                && l.underline >= b.origin.y
+                && l.underline <= b.origin.y + b.size.height
+        })
+        .collect();
+    let [line] = inside[..] else {
+        panic!("{name}：箱の中の字の行が1つでない（{inside:?}）");
+    };
+    if (line.right - line.left - width).abs() > 0.5 {
+        problems.push(format!(
+            "字の幅 {:.2}px が、指定の書体で組んだ幅 {width:.2}px と違う（書体か大きさが部品と違う）",
+            line.right - line.left
+        ));
+    }
+    let b = inner(&quad);
+    let (top, bottom) = face(&line, descent, font_size);
+    Row {
+        name,
+        height: quad.bounds.size.height,
+        l: line.left - b.origin.x,
+        r: b.origin.x + b.size.width - line.right,
+        t: top - b.origin.y,
+        b: b.origin.y + b.size.height - bottom,
+        problems,
+    }
+}
+
+/// DESIGN.md「余白と配置」3：操作の高さと、中央に字を置くボタンの左右の余白（高さの 0.4 倍）。
+fn control_rules(row: &mut Row, pad_check: bool) {
+    let pad = match row.height as i32 {
+        48 => 20.0,
+        40 => 16.0,
+        32 => 12.0,
+        24 => 8.0,
+        _ => {
+            row.problems.push(format!(
+                "操作の高さ {}px が 48 / 40 / 32 / 24 でない",
+                row.height
+            ));
+            return;
+        }
+    };
+    // 枠の内側から測るので、左右の余白は padding そのもの。字の箱は整数の px に丸めて
+    // 組まれ、字はその左に寄るので、右は最大 1px 広くなる（左で比べる）。
+    if pad_check {
+        let measured = row.l;
+        if (measured - pad).abs() > TOL_X {
+            row.problems.push(format!(
+                "左右の余白 {measured:.2}px が高さ {}px の 0.4 倍（{pad}px）でない",
+                row.height
+            ));
+        }
+    }
+}
+
+fn center_rules(row: &mut Row, x: bool, y: bool) {
+    if x && row.dx().abs() > TOL_X {
+        row.problems.push(format!(
+            "左右に {:+.2}px 寄っている（{TOL_X}px まで）",
+            row.dx()
+        ));
+    }
+    if y && row.dy().abs() > TOL_Y {
+        row.problems.push(format!(
+            "上下に {:+.2}px 寄っている（{TOL_Y}px まで）",
+            row.dy()
+        ));
+    }
+}
+
+fn largest(quads: &[Quad]) -> Option<Quad> {
+    quads.iter().copied().max_by(|a, b| {
+        (a.bounds.size.width * a.bounds.size.height)
+            .total_cmp(&(b.bounds.size.width * b.bounds.size.height))
+    })
+}
+
+fn buttons(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let variants = [
+        ("主", Variant::Primary),
+        ("副", Variant::Secondary),
+        ("危険", Variant::Danger),
+    ];
+    for (density_name, density) in [
+        ("comfortable", tokens::COMFORTABLE),
+        ("compact", tokens::COMPACT),
+    ] {
+        bench.set_theme(density);
+        for (variant_name, variant) in variants {
+            for (size_name, button_size) in [("Md", ButtonSize::Md), ("Sm", ButtonSize::Sm)] {
+                for label in ["送る", "コメントを送る"] {
+                    let mut row = measure_label(
+                        bench,
+                        format!("Button {variant_name} {size_name} {density_name}「{label}」"),
+                        label,
+                        sans(weight::BOLD),
+                        button_size.font_size(),
+                        largest,
+                        move |_, _| {
+                            Button::new("b", label)
+                                .variant(variant)
+                                .size(button_size)
+                                .into_any_element()
+                        },
+                    );
+                    control_rules(&mut row, true);
+                    center_rules(&mut row, true, true);
+                    rows.push(row);
+                }
+            }
+        }
+        // 押せないボタンは地と線の色が替わるだけ。
+        let mut row = measure_label(
+            bench,
+            format!("Button 押せない {density_name}"),
+            "送る",
+            sans(weight::BOLD),
+            ButtonSize::Md.font_size(),
+            largest,
+            |_, _| Button::new("b", "送る").disabled(true).into_any_element(),
+        );
+        control_rules(&mut row, true);
+        center_rules(&mut row, true, true);
+        rows.push(row);
+    }
+    bench.set_theme(tokens::COMFORTABLE);
+}
+
+fn badges(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (tone_name, tone) in [
+        ("中立", Tone::Neutral),
+        ("成功", Tone::Success),
+        ("危険", Tone::Danger),
+        ("情報", Tone::Info),
+    ] {
+        for label in ["PR 外", "下書き 1"] {
+            let mut row = measure_label(
+                bench,
+                format!("Badge {tone_name}「{label}」"),
+                label,
+                sans(weight::BOLD),
+                text::XS,
+                largest,
+                move |_, _| Badge::new(label).tone(tone).into_any_element(),
+            );
+            // .lv-badge：padding 0 8px、行の高さ 20px。
+            if row.height != 20.0 {
+                row.problems
+                    .push(format!("高さ {}px が 20px でない", row.height));
+            }
+            if (row.l - tokens::space::S2).abs() > TOL_X {
+                row.problems.push(format!(
+                    "左の余白 {:.2}px が {}px でない",
+                    row.l,
+                    tokens::space::S2
+                ));
+            }
+            center_rules(&mut row, true, true);
+            rows.push(row);
+        }
+    }
+}
+
+/// タブ：選んだタブの下の線（2px）が、そのタブの左右と下の端になる。上下は並び全体の箱で測る。
+fn tabs(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (i, label) in ["概要", "差分を全文で読む"].into_iter().enumerate() {
+        let shot = bench.shoot(move |_, _| {
+            // 並びの箱が見えるように、試験の側で地を敷く。
+            div()
+                .flex()
+                .bg(gpui::white())
+                .child(Tabs::new(
+                    "t",
+                    vec![Tab::new("概要"), Tab::new("差分を全文で読む")],
+                    i,
+                ))
+                .into_any_element()
+        });
+        let font = sans(weight::BOLD);
+        let (descent, width) = bench.shape(label, &font, text::MD);
+        let list = largest(&shot.quads).expect("並びの箱");
+        let bar = shot
+            .quads
+            .iter()
+            .find(|q| q.bounds.size.height == 2.0)
+            .copied()
+            .expect("選んだタブの線");
+        let line = shot
+            .lines
+            .iter()
+            .find(|l| (l.right - l.left - width).abs() <= 0.5)
+            .copied()
+            .unwrap_or_else(|| panic!("タブ「{label}」の字（{:?}）", shot.lines));
+        let (top, bottom) = face(&line, descent, text::MD);
+        // タブの箱は 2px の透明な線（フォーカスの輪郭）の内側で測る。
+        let left = bar.bounds.origin.x + 2.0;
+        let right = bar.bounds.origin.x + bar.bounds.size.width - 2.0;
+        let box_top = list.bounds.origin.y + 2.0;
+        let box_bottom = list.bounds.origin.y + list.bounds.size.height - 2.0;
+        let mut row = Row {
+            name: format!("Tabs 選んだ「{label}」"),
+            height: list.bounds.size.height,
+            l: line.left - left,
+            r: right - line.right,
+            t: top - box_top,
+            b: box_bottom - bottom,
+            problems: Vec::new(),
+        };
+        control_rules(&mut row, false);
+        center_rules(&mut row, true, true);
+        rows.push(row);
+    }
+}
+
+/// 1列｜左右の切り替え：選んだ側だけ地と線があるので、両方を選んで測る。
+fn layout_switch(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (label, layout) in [
+        ("1列", diff_ui::Layout::Unified),
+        ("左右", diff_ui::Layout::Split),
+    ] {
+        let view = bench.cx.new(|_| {
+            let mut v = DiffView::new("a\n", "b\n");
+            v.layout = layout;
+            v
+        });
+        let mut row = measure_label(
+            bench,
+            format!("切り替え 選んだ「{label}」"),
+            label,
+            sans(weight::BOLD),
+            text::MD,
+            // 線のある四角が選んだ側（並びの地には線が無い）。
+            |quads| quads.iter().copied().find(|q| q.border > 0.0),
+            move |_, cx| diff_ui::layout_switch(view.clone(), cx).into_any_element(),
+        );
+        // 並びは 32px（1px の内側の余白で 30px の項目を囲む）。項目の左右は 12px。
+        if row.height != 30.0 {
+            row.problems
+                .push(format!("項目の高さ {}px が 30px でない", row.height));
+        }
+        if (row.l - 12.0).abs() > TOL_X {
+            row.problems
+                .push(format!("左の余白 {:.2}px が 12px でない", row.l));
+        }
+        center_rules(&mut row, true, true);
+        rows.push(row);
+    }
+}
+
+/// 差分の溝（DESIGN.md「余白と配置」5）：チェックの 16px の箱は 24px の溝の左右の中央と、
+/// hunk の1行目の上下の中央に置く。コメントの「+」は溝の左右の中央。
+fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let base: String = (1..=30).map(|i| format!("行 {i}\n")).collect();
+    let head = base
+        .replace("行 12\n", "行 12 を直した\n")
+        .replace("行 25\n", "");
+    let view = bench.cx.new(|_| {
+        let mut v = DiffView::new(&base, &head);
+        // 見た hunk（地を塗ったチェック）と、見ていない hunk の両方を測る。
+        v.viewed[1] = true;
+        v
+    });
+    let bands: Vec<_> = bench.cx.update(|_, cx| {
+        (0..view.read(cx).diff.hunks.len())
+            .map(|h| view.read(cx).band(h))
+            .collect()
+    });
+    let shot = bench.shoot({
+        let view = view.clone();
+        move |_, _| {
+            div()
+                .w(px(640.0))
+                .h(px(960.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    });
+    let frame = largest(&shot.quads).expect("差分の枠");
+    let list = inner(&frame);
+    let gutter_left = list.origin.x;
+    let checks: Vec<Quad> = shot
+        .quads
+        .iter()
+        .copied()
+        .filter(|q| q.bounds.size.width == 16.0 && q.bounds.size.height == 16.0)
+        .collect();
+    assert_eq!(checks.len(), bands.len(), "チェックの箱の数（{checks:?}）");
+    for (h, band) in bands.iter().enumerate() {
+        let row_top = list.origin.y + band.start as f32 * ROW;
+        let check = checks
+            .iter()
+            .find(|q| q.bounds.origin.y >= row_top && q.bounds.origin.y < row_top + ROW)
+            .unwrap_or_else(|| panic!("hunk {h} のチェックが1行目に無い（{checks:?}）"));
+        let b = check.bounds;
+        let mut row = Row {
+            name: format!("差分の溝 hunk {h} のチェック"),
+            height: b.size.height,
+            l: b.origin.x - gutter_left,
+            r: gutter_left + ROW - (b.origin.x + b.size.width),
+            t: b.origin.y - row_top,
+            b: row_top + ROW - (b.origin.y + b.size.height),
+            problems: Vec::new(),
+        };
+        center_rules(&mut row, true, true);
+        rows.push(row);
+
+        // 「+」は英字なので、上下は日本語の字面の枠では測らない（左右だけ）。
+        let plus = shot
+            .lines
+            .iter()
+            .find(|l| {
+                l.left >= gutter_left
+                    && l.right <= gutter_left + ROW
+                    && l.underline > row_top + ROW
+                    && l.underline < row_top + 2.0 * ROW
+            })
+            .copied()
+            .unwrap_or_else(|| panic!("hunk {h} の「+」が溝に無い（{:?}）", shot.lines));
+        let mut row = Row {
+            name: format!("差分の溝 hunk {h} の「+」（左右だけ）"),
+            height: ROW,
+            l: plus.left - gutter_left,
+            r: gutter_left + ROW - plus.right,
+            t: 0.0,
+            b: 0.0,
+            problems: Vec::new(),
+        };
+        center_rules(&mut row, true, false);
+        rows.push(row);
+    }
+}
+
+fn main() -> ExitCode {
+    let mut bench = Bench::new();
+    bench.set_theme(tokens::COMFORTABLE);
+    let mut rows = Vec::new();
+    buttons(&mut bench, &mut rows);
+    badges(&mut bench, &mut rows);
+    tabs(&mut bench, &mut rows);
+    layout_switch(&mut bench, &mut rows);
+    diff_gutter(&mut bench, &mut rows);
+
+    println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");
+    let mut failed = 0;
+    for row in &rows {
+        println!(
+            "| {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:+.2} | {:+.2} | {} |",
+            row.name,
+            row.height,
+            row.l,
+            row.r,
+            row.t,
+            row.b,
+            row.dx(),
+            row.dy(),
+            if row.problems.is_empty() {
+                "ok".to_string()
+            } else {
+                row.problems.join("。")
+            }
+        );
+        if !row.problems.is_empty() {
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        eprintln!("配置の検査：{failed} 件がずれている（DESIGN.md「余白と配置」）");
+        return ExitCode::FAILURE;
+    }
+    println!("\n配置の検査：{} 件、ずれなし", rows.len());
+    ExitCode::SUCCESS
+}
