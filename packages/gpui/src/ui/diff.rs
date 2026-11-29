@@ -308,16 +308,18 @@ impl UniformListDecoration for Gutter {
             let on_toggle = self.on_toggle.clone();
             let toggle =
                 move |checked: bool, _: &mut Window, cx: &mut App| on_toggle(i, checked, cx);
+            let mut controls = div()
+                .id(("hunk-controls", i))
+                .absolute()
+                .top(px(y))
+                .left_0()
+                .w(px(GUTTER));
+            // The rows under the layer take presses too (UnifiedDiff selects on them): a press
+            // on the checkbox or "+" stops here. The wheel still reaches the list, so the diff
+            // scrolls with the pointer over them.
+            controls.interactivity().block_mouse_except_scroll();
             layer = layer.child(
-                div()
-                    .id(("hunk-controls", i))
-                    .absolute()
-                    .top(px(y))
-                    .left_0()
-                    .w(px(GUTTER))
-                    // The rows under the layer take presses too (UnifiedDiff selects on them):
-                    // a press on the checkbox or "+" stops here.
-                    .occlude()
+                controls
                     .flex()
                     .flex_col()
                     .child(

@@ -7,14 +7,19 @@
 //! focused row, or ↑ ↓ Home End, which move the focus and choose. Only the open file is a Tab
 //! stop, so Tab leaves the list.
 //!
-//! Every row is drawn (no virtual list): a PR's files are hundreds at most. Each row is the
-//! control height, so a virtual list can be put in later without changing the rows.
+//! A heading and the files after it (up to the next heading) are one group of the list box
+//! (`Group`, named by the heading), since a list box holds only options and groups.
+//!
+//! Every row is drawn (no virtual list): a PR's files are hundreds at most. The list scrolls
+//! when its parent is shorter, and the open file is scrolled into view whenever it changes
+//! (pressed, chosen with the keys, or set by the caller). Each row is the control height, so a
+//! virtual list can be put in later without changing the rows.
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, point, prelude::FluentBuilder, px,
 };
 
 use super::{ActiveTheme, hsla, mono, sans};
@@ -85,7 +90,6 @@ impl FileListItem {
 pub struct FileListGroup {
     label: SharedString,
     count: Option<usize>,
-    level: usize,
 }
 
 impl FileListGroup {
@@ -93,19 +97,12 @@ impl FileListGroup {
         Self {
             label: label.into(),
             count: None,
-            level: 3,
         }
     }
 
     /// The number of files, shown as `(4)` after the name.
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
-        self
-    }
-
-    /// The heading's level for screen readers (3 by default: under the strip's own heading).
-    pub fn level(mut self, level: usize) -> Self {
-        self.level = level;
         self
     }
 
@@ -137,6 +134,27 @@ impl From<FileListItem> for FileListRow {
 }
 
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// What a list keeps across frames: a focus handle per file (so the keys can move the focus),
+/// the scroll, and the file last scrolled into view.
+#[derive(Default)]
+struct State {
+    focus: Vec<FocusHandle>,
+    scroll: ScrollHandle,
+    shown: Option<usize>,
+}
+
+/// The scroll offset that brings the row from `top` to `top + height` (in the content) into a
+/// viewport `viewport` high, moving as little as it can from `offset` (negative: scrolled down).
+pub fn offset_to_show(offset: f32, top: f32, height: f32, viewport: f32) -> f32 {
+    if top + offset < 0.0 {
+        -top
+    } else if top + height + offset > viewport {
+        (viewport - top - height).min(0.0)
+    } else {
+        offset
+    }
+}
 
 /// The list box of files, with group headings between them.
 #[derive(IntoElement)]
@@ -194,39 +212,81 @@ impl RenderOnce for FileList {
             .filter(|r| matches!(r, FileListRow::Item(_)))
             .count();
         let selected = self.selected.filter(|&s| s < count);
-        // One focus handle per file, kept across frames, so the keys can move the focus.
-        let handles = window.use_keyed_state(
-            SharedString::from(format!("{}-focus", self.id)),
-            cx,
-            |_, _| Vec::<FocusHandle>::new(),
-        );
-        let focus: Vec<FocusHandle> = handles.update(cx, |handles, cx| {
-            while handles.len() < count {
-                handles.push(cx.focus_handle());
+        // Where each file's row is (rows above it, headings counted): every row is `height` high.
+        let mut file_rows = Vec::with_capacity(count);
+        for (r, row) in self.rows.iter().enumerate() {
+            if matches!(row, FileListRow::Item(_)) {
+                file_rows.push(r);
             }
-            handles.truncate(count);
+        }
+        let state = window.use_keyed_state(
+            SharedString::from(format!("{}-state", self.id)),
+            cx,
+            |_, _| State::default(),
+        );
+        let (focus, scroll, retry) = state.update(cx, |state, cx| {
+            while state.focus.len() < count {
+                state.focus.push(cx.focus_handle());
+            }
+            state.focus.truncate(count);
+            // Scroll the open file into view once each time it changes. The viewport is known
+            // from the last frame; on the first one, try again on the next.
+            let mut retry = false;
+            if state.shown != selected {
+                let viewport = f32::from(state.scroll.bounds().size.height);
+                match selected {
+                    Some(s) if viewport > 0.0 => {
+                        let offset = state.scroll.offset();
+                        let top = file_rows[s] as f32 * height;
+                        let y = offset_to_show(f32::from(offset.y), top, height, viewport);
+                        state.scroll.set_offset(point(offset.x, Pixels::from(y)));
+                        state.shown = selected;
+                    }
+                    Some(_) => retry = true,
+                    None => state.shown = None,
+                }
+            }
             // The open file is the Tab stop; with none open, the first file is.
             let stop = selected.unwrap_or(0);
-            handles
+            let focus: Vec<FocusHandle> = state
+                .focus
                 .iter()
                 .enumerate()
                 .map(|(i, h)| h.clone().tab_stop(i == stop))
-                .collect()
+                .collect();
+            (focus, state.scroll.clone(), retry)
         });
+        if retry {
+            window.request_animation_frame();
+        }
         let focus_ring = hsla(p.focus);
         let mut index = 0;
-        let rows: Vec<AnyElement> = self
-            .rows
-            .into_iter()
-            .enumerate()
-            .map(|(r, row)| match row {
-                FileListRow::Group(group) => {
-                    let text = group.text();
+        // Each heading opens a group; files before the first heading stand alone.
+        let mut out: Vec<AnyElement> = Vec::new();
+        let mut group: Option<(usize, String, Vec<AnyElement>)> = None;
+        let id = self.id.clone();
+        let close = |group: Option<(usize, String, Vec<AnyElement>)>, out: &mut Vec<AnyElement>| {
+            if let Some((r, label, children)) = group {
+                out.push(
                     div()
-                        .id((SharedString::from(format!("{}-group", self.id)), r))
-                        .role(gpui::Role::Heading)
-                        .aria_level(group.level)
-                        .aria_label(text.clone())
+                        .id((SharedString::from(format!("{id}-group")), r))
+                        .role(gpui::Role::Group)
+                        .aria_label(label)
+                        .flex()
+                        .flex_col()
+                        .children(children)
+                        .into_any_element(),
+                );
+            }
+        };
+        for (r, row) in self.rows.into_iter().enumerate() {
+            let element = match row {
+                FileListRow::Group(heading) => {
+                    let text = heading.text();
+                    close(group.take(), &mut out);
+                    group = Some((r, text.clone(), Vec::new()));
+                    // Seen, not read: the group is named by it already.
+                    div()
                         .flex()
                         .items_end()
                         .w_full()
@@ -326,8 +386,13 @@ impl RenderOnce for FileList {
                         }))
                         .into_any_element()
                 }
-            })
-            .collect();
+            };
+            match group.as_mut() {
+                Some((_, _, children)) => children.push(element),
+                None => out.push(element),
+            }
+        }
+        close(group.take(), &mut out);
         div()
             .id(self.id.clone())
             .role(gpui::Role::ListBox)
@@ -344,10 +409,12 @@ impl RenderOnce for FileList {
                     }
                 })
             })
+            .track_scroll(&scroll)
+            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .w_full()
-            .children(rows)
+            .size_full()
+            .children(out)
     }
 }
 
@@ -359,6 +426,16 @@ mod tests {
     fn the_group_heading_counts_its_files() {
         assert_eq!(FileListGroup::new("PR").count(4).text(), "PR (4)");
         assert_eq!(FileListGroup::new("開いた").text(), "開いた");
+    }
+
+    #[test]
+    fn a_row_out_of_view_is_scrolled_to_the_nearest_edge() {
+        // A 100px viewport at the top: a row at 120..160 is brought up to the bottom edge.
+        assert_eq!(offset_to_show(0.0, 120.0, 40.0, 100.0), -60.0);
+        // Scrolled down by 200: a row at 40..80 is brought down to the top edge.
+        assert_eq!(offset_to_show(-200.0, 40.0, 40.0, 100.0), -40.0);
+        // In view: no move.
+        assert_eq!(offset_to_show(-20.0, 40.0, 40.0, 100.0), -20.0);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
 use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
-use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem};
+use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
@@ -1083,6 +1083,40 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
             if selection.is_none_or(|s| s.is_empty()) {
                 problems.push(format!("チェックを押したら選択が消えた（{selection:?}）"));
             }
+            // 行から引いて箱の上で離し、そのあと箱の上で押して行へ動かしても、選択は動かない。
+            let none = gpui::Modifiers::default();
+            let row_at = gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 3.5 * ROW));
+            bench
+                .cx
+                .simulate_mouse_down(row_at, gpui::MouseButton::Left, none);
+            bench
+                .cx
+                .simulate_mouse_move(center, gpui::MouseButton::Left, none);
+            bench
+                .cx
+                .simulate_mouse_up(center, gpui::MouseButton::Left, none);
+            let selection = bench.cx.update(|_, cx| view.read(cx).selection());
+            bench.cx.simulate_mouse_down(
+                center,
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            bench.cx.simulate_mouse_move(
+                gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 2.5 * ROW)),
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            bench.cx.simulate_mouse_up(
+                gpui::point(px(b.origin.x + 200.0), px(b.origin.y + 2.5 * ROW)),
+                gpui::MouseButton::Left,
+                gpui::Modifiers::default(),
+            );
+            let after = bench.cx.update(|_, cx| view.read(cx).selection());
+            if after != selection {
+                problems.push(format!(
+                    "箱の上で押して行へ引いたら選択が {selection:?} から {after:?} に動いた"
+                ));
+            }
             rows.push(Row {
                 name: "UnifiedDiff 溝あり チェックを押す".into(),
                 height: 0.0,
@@ -1466,6 +1500,132 @@ fn tabs_select(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
 }
 
+/// 溝の箱の上でホイールを回しても、差分は流れる（押したことだけを下の行に通さない）。
+fn unified_scroll_over_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let base: String = (1..=60).map(|i| format!("行 {i}\n")).collect();
+    let head = base.replace("行 2\n", "行 2 を直した\n");
+    let diff = lievre_gpui::core::diff::diff(&base, &head, 3);
+    let view = bench.cx.new(|cx| {
+        let mut v = UnifiedDiff::new(diff, cx);
+        v.show_hunks(true, cx);
+        v
+    });
+    let shot = bench.shoot({
+        let view = view.clone();
+        move |_, _| {
+            div()
+                .w(px(520.0))
+                .h(px(240.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    });
+    let check = shot
+        .quads
+        .iter()
+        .copied()
+        .find(|q| q.bounds.size.width == 16.0 && q.bounds.size.height == 16.0)
+        .expect("hunk のチェックの箱");
+    let center = gpui::point(
+        px(check.bounds.origin.x + 8.0),
+        px(check.bounds.origin.y + 8.0),
+    );
+    let offset = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).scroll.0.borrow().base_handle.offset().y)
+    };
+    let before = offset(&mut bench.cx);
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-48.0))),
+        ..Default::default()
+    });
+    bench.cx.run_until_parked();
+    let after = offset(&mut bench.cx);
+    let mut problems = Vec::new();
+    if after == before {
+        problems.push(format!("箱の上でホイールを回しても流れない（{before:?}）"));
+    }
+    rows.push(Row {
+        name: "UnifiedDiff 溝の箱の上で流す".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
+/// 多いファイル：一覧が親より長いと流れ、開いたファイル（選んだ行の地）は一覧の中に見える。
+/// 呼び出し側が替えたときも、↑ ↓ Home End で選んだときも。
+fn file_list_scroll(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let height = tokens::COMFORTABLE.control_height;
+    let viewport = 3.0 * height;
+    let selected: Rc<RefCell<usize>> = Rc::new(RefCell::new(13));
+    let draw = {
+        let selected = selected.clone();
+        move |_: &mut Window, _: &mut App| {
+            let set = selected.clone();
+            let mut files: Vec<FileListRow> = vec![FileListGroup::new("PR").count(14).into()];
+            files.extend((1..=14).map(|i| FileListItem::new(format!("file{i}.rb")).into()));
+            div()
+                .w(px(320.0))
+                .h(px(viewport))
+                .child(
+                    FileList::new("many-files", files, Some(*selected.borrow()))
+                        .on_select(move |i, _, _| *set.borrow_mut() = i),
+                )
+                .into_any_element()
+        }
+    };
+    let mut problems = Vec::new();
+    let check = |bench: &mut Bench, what: &str, problems: &mut Vec<String>| {
+        // 1度目の絵で一覧の高さが分かり、2度目で送る。
+        bench.shoot(draw.clone());
+        let shot = bench.shoot(draw.clone());
+        let frame = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| q.bounds.size.width == 320.0 && q.bounds.size.height == height);
+        let top = 16.0;
+        match frame {
+            Some(q)
+                if q.bounds.origin.y >= top - 0.5
+                    && q.bounds.origin.y + height <= top + viewport + 0.5 => {}
+            other => problems.push(format!(
+                "{what}：選んだ行の地 {other:?} が一覧 {top}〜{}px の中に無い",
+                top + viewport
+            )),
+        }
+    };
+    check(bench, "呼び出し側が 14 番目を選ぶ", &mut problems);
+    // 行を押してフォーカスを置き、Home で一番上へ。
+    bench.cx.simulate_click(
+        gpui::point(px(100.0), px(16.0 + 2.5 * height)),
+        gpui::Modifiers::default(),
+    );
+    bench.cx.simulate_keystrokes("home");
+    check(bench, "Home", &mut problems);
+    if *selected.borrow() != 0 {
+        problems.push(format!(
+            "Home で選んだ番号が {}（0 のはず）",
+            selected.borrow()
+        ));
+    }
+    bench.cx.simulate_keystrokes("end");
+    check(bench, "End", &mut problems);
+    rows.push(Row {
+        name: "FileList 15 行を 3 行の高さで流す".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -1476,6 +1636,7 @@ fn main() -> ExitCode {
     tabs_select(&mut bench, &mut rows);
     tabs_overflow(&mut bench, &mut rows);
     file_list_items(&mut bench, &mut rows);
+    file_list_scroll(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
@@ -1483,6 +1644,7 @@ fn main() -> ExitCode {
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
     unified_diff(&mut bench, &mut rows);
+    unified_scroll_over_gutter(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");

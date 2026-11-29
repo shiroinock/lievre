@@ -63,7 +63,8 @@ pub struct Gallery {
     /// The unified page's view (the 9000-line diff), and where it was last pressed.
     pub unified_diff: Option<Entity<UnifiedDiff>>,
     unified_pressed: Option<(Option<u32>, Option<u32>)>,
-    /// The chosen tab of each tab list, and the open file of the file list (components page).
+    /// The chosen tab of each tab list (components page), and the open file of the file list
+    /// (unified page).
     tab: usize,
     file_tab: usize,
     many_tab: usize,
