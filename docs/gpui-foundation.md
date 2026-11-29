@@ -66,27 +66,29 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 - **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
 - **配置（上下左右の中央・操作の高さと余白）**：測れる。`packages/gpui/gallery/tests/layout.rs` が、部品を GPUI のテスト用の窓に描き、描いたものから React 版の `measure-alignment.js` と同じ距離（枠の内側から字までの `l` `r` `t` `b`）を測ります（[packages/gpui/README.md](../packages/gpui/README.md) の「配置の検査」）。
   - 箱は `Window::painted_quads()` の四角。字の位置は GPUI に取り出す口が無いので、外側の div に下線を付け、部品の中の字が継いだ下線（`Window::painted_underlines()`）の左端・幅・高さから、送りの範囲とベースラインを出します。上下は日本語の字面の枠で、左右は送りの範囲で測ります（React 版の左右は墨）。
-  - 見たもの：Button（主・副・危険・押せない × Md・Sm × comfortable・compact）、Badge、Tabs、1列｜左右の切り替え、差分の溝のチェックと `+`。すべて、上下 0.8px・左右 0.5px の内に入りました（測った表は試験の出力）。
+  - 見たもの：Button（主・副・危険・押せない × Md・Sm × comfortable・compact）、Badge、Tabs、1列｜左右の切り替え、差分の溝のチェックと `+`、Checkbox（箱をラベルの1行目の中央に。折り返しても1行目）、GutterCheckbox（16px の箱を 24px の押せる範囲の中央に）、Kbd（高さ 20px、左右の中央）。すべて、上下 0.8px・左右 0.5px の内に入りました（測った表は試験の出力）。
   - 見つかったこと：GPUI は字の箱を整数の px に丸めて組み、字はその左に寄るので、送りが整数の px でない字（英数字を含むもの）は、最大 0.5px 左に寄ります。基準の内ですが、溝の `+` はちょうど上限です。
-- **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。
+- **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。GPUI のテスト用の窓（`TestWindow`）は AccessKit の木を作らないので、試験では読めません。GutterCheckbox は名前を引数で必ず取り、空なら止まります。
 
 ## 4. 部品と画面の比べ
 
-左が GPUI、右が React 版（`@lievre/react` をソースから描いたもの。[packages/gpui/gallery/compare](../packages/gpui/gallery/compare)）。同じ文、同じ並びです。React 版にファイルのタブと下の帯は無いので、右にはありません。
+左が GPUI、右が React 版（`@lievre/react` をソースから描いたもの。[packages/gpui/gallery/compare](../packages/gpui/gallery/compare)）。同じ文、同じ並びです。React 版にファイルのタブ・下の帯・溝のチェックボックスは無いので、右にはありません。フォーカスの輪郭は、React 版ではボタンにだけ出しています（ページで1つしかフォーカスできないため）。
 
 | テーマ | lievre                                           | slate（lievre#74 の配色）                       |
 | ------ | ------------------------------------------------ | ----------------------------------------------- |
 | Paper  | ![](gpui-foundation/components-lievre-paper.png) | ![](gpui-foundation/components-slate-paper.png) |
 | Ink    | ![](gpui-foundation/components-lievre-ink.png)   | ![](gpui-foundation/components-slate-ink.png)   |
 
-| 部品                          | 中身                                                                                                                                   | hunk-review で使うところ               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Button                        | 主・副・控えめ・危険、`Sm`、押せない、フォーカスの輪郭（GPUI に outline が無いので、4px 大きい枠に 2px の線を引いて 2px の間を空ける） | `送る`・`コメント`・`取消`             |
-| Badge                         | 中立・成功などの印                                                                                                                     | `下書き 1`・`PR 外`・`ruby-lsp ✓`      |
-| Text・Heading                 | 段落（約物の詰め・本文の中の等幅つき）、見出しの4段                                                                                    | 説明・PR の題                          |
-| Tabs                          | タブの並び。進み（`1/3`・`済`、等幅）と印（`PR 外`）、グループの区切りも持てる                                                         | 開いたファイルのタブ（L4）             |
-| 下の帯                        | 名前と記号（`ruby-lsp ✓ · ts-ls off · 3f9c2e1 · ⌃- 戻る`）                                                                             | StatusBar（L6）                        |
-| 差分の行・hunk の溝・切り替え | 次の節                                                                                                                                 | DiffLine・DiffHunk・DiffSplit・L9・L10 |
+| 部品                          | 中身                                                                                                                                                                              | hunk-review で使うところ               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Button                        | 主・副・控えめ・危険、`Sm`、押せない、フォーカスの輪郭（GPUI に outline が無いので、4px 大きい枠に 2px の線を引いて 2px の間を空ける）                                            | `送る`・`コメント`・`取消`             |
+| Badge                         | 中立・成功などの印                                                                                                                                                                | `下書き 1`・`PR 外`・`ruby-lsp ✓`      |
+| Text・Heading                 | 段落（約物の詰め・本文の中の等幅つき）、見出しの4段                                                                                                                               | 説明・PR の題                          |
+| Tabs                          | タブの並び。進み（`1/3`・`済`、等幅）と印（`PR 外`）、グループの区切りも持てる                                                                                                    | 開いたファイルのタブ（L4）             |
+| Checkbox・GutterCheckbox      | ラベル付きのチェック（入・切・押せない）と、ラベルを見せない溝のチェック（名前は読み上げとツールチップだけ）。押せないときは、React 版と同じく箱の色は変えずにラベルを `muted` に | 設定、hunk の見た印（L10）             |
+| Kbd                           | キーの印（等幅、高さ 20px）                                                                                                                                                       | キーの手引き                           |
+| 下の帯                        | 名前と記号（`ruby-lsp ✓ · ts-ls off · 3f9c2e1 · ⌃- 戻る`）                                                                                                                        | StatusBar（L6）                        |
+| 差分の行・hunk の溝・切り替え | 次の節                                                                                                                                                                            | DiffLine・DiffHunk・DiffSplit・L9・L10 |
 
 見た目のずれは、ブラウザが小書きの仮名の前でも折り返すことによる行の分かれ目だけでした（見出しの字間は `Tracked` で合わせた）。
 

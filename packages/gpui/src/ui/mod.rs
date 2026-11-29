@@ -1,6 +1,8 @@
 //! The gpui side: the theme as a gpui global, fonts, and the components.
 pub mod button;
+pub mod checkbox;
 pub mod diff;
+pub mod kbd;
 pub mod tabs;
 pub mod text;
 pub mod tracked;
