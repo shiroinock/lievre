@@ -160,7 +160,7 @@ mod capture {
     /// would show with Window::render_to_image. No screen recording permission is needed.
     pub fn run(dir: PathBuf, cx: &mut App) {
         std::fs::create_dir_all(&dir).expect("書き出し先を作れない");
-        for page in [Page::Components, Page::Diff] {
+        for page in [Page::Components, Page::Diff, Page::Code] {
             let (w, h) = page.size();
             let bounds = Bounds {
                 origin: point(px(-10000.0), px(-10000.0)),
@@ -188,6 +188,9 @@ mod capture {
                         [g.unified.clone(), g.split.clone()]
                     };
                     Gallery::scroll(&views, cx);
+                    if let Some(code) = gallery.read(cx).code.clone() {
+                        Gallery::select_sample(&code, cx);
+                    }
                     cx.update_window(any, |_, window, cx| {
                         window.refresh();
                         window.draw(cx).clear(cx);

@@ -365,6 +365,23 @@ fn checks(cx: &App) -> impl IntoElement {
 }
 
 impl Gallery {
+    /// Scrolls the code into the middle of the file and selects a few lines across a template
+    /// string, so a capture shows the colors under the selection too.
+    #[cfg(feature = "capture")]
+    pub fn select_sample(code: &Entity<CodeView>, cx: &mut App) {
+        use lievre_gpui::core::code::Selection;
+        code.update(cx, |view, cx| {
+            view.scroll_to_line(4500);
+            view.select(
+                Some(Selection {
+                    anchor: Position::new(4503, 9),
+                    head: Position::new(4505, 20),
+                }),
+                cx,
+            );
+        });
+    }
+
     /// CodeView over the whole file, with the file's name, its size and where it was pressed.
     fn code_page(&self, cx: &App) -> impl IntoElement {
         let p = cx.palette();
@@ -415,8 +432,6 @@ impl Gallery {
                     .child(Kbd::new(key))
                     .child("コピー"),
             )
-            // Notes the first frame for --measure.
-            .child(canvas(|_, _, _| {}, |_, _, _, cx| crate::measure::painted(cx)).size_0())
     }
 }
 
@@ -505,6 +520,12 @@ impl Render for Gallery {
             .text_color(hsla(p.text))
             .child(header)
             .child(body)
+            // Notes the first frame for --measure.
+            .child(
+                canvas(|_, _, _| {}, |_, _, _, cx| crate::measure::painted(cx))
+                    .absolute()
+                    .size_0(),
+            )
             .when(self.page == Page::Diff, |el| {
                 el.child(
                     Text::new("2つ目の hunk の上端は画面の外。チェックと + は上端に貼りつく。")

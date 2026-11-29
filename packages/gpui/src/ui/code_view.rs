@@ -181,11 +181,16 @@ impl CodeView {
         }
     }
 
-    /// The width of the number gutter: the widest line number, and the gap.
     fn number_width(&self) -> f32 {
-        let digits = self.lines.len().max(1).ilog10() as f32 + 1.0;
-        digits.max(3.0) * CELL + NUMBER_GAP
+        gutter_width(self.lines.len())
     }
+}
+
+/// The width of the number gutter for `lines` lines: the gap on its left, the widest line number
+/// (at least 3 digits) and the gap before the code.
+pub fn gutter_width(lines: usize) -> f32 {
+    let digits = lines.max(1).ilog10() as f32 + 1.0;
+    NUMBER_GAP + digits.max(3.0) * CELL + NUMBER_GAP
 }
 
 /// The highlights of one line: syntax colors, and the selection's ground.
