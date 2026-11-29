@@ -20,3 +20,12 @@ objc2-foundation = { version = "=0.3.2", optional = true, default-features = fal
 default = []
 # Writes the window to PNG with Window::render_to_image (gpui's test-support).
 capture = ["gpui/test-support", "gpui_platform/test-support", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+
+# Runs on the main thread (harness = false): the platform's text system wants it on macOS.
+[[test]]
+name = "layout"
+harness = false

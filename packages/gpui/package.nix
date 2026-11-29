@@ -50,6 +50,7 @@ rustPlatform.buildRustPackage {
       ./src
       ./gallery/Cargo.toml
       ./gallery/src
+      ./gallery/tests
       ./gallery/compare/samples.json
     ];
   };
@@ -63,6 +64,10 @@ rustPlatform.buildRustPackage {
   ]
   ++ lib.optionals stdenv.hostPlatform.isLinux [ rustPlatform.bindgenHook ];
   buildInputs = lib.optionals stdenv.hostPlatform.isLinux linuxLibs;
+  # The layout test (gallery/tests/layout.rs) measures with lievre's own fonts.
+  preCheck = ''
+    export LIEVRE_FONT_DIR=${fonts}
+  '';
   # macOS: gpui_platform's runtime_shaders (Cargo.toml) compiles the Metal shaders at run time,
   # so Xcode's metal is not needed and the build stays pure.
   postFixup = ''

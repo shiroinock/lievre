@@ -55,7 +55,7 @@ pnpm run tokens                                              # tokens.css・sche
 
 ```sh
 nix develop ../..#gpui                                        # cargo・rustc・node と、書体の場所（LIEVRE_FONT_DIR）
-cargo test --workspace                                        # 中核と部品の試験
+cargo test --workspace                                        # 中核と部品の試験、配置の検査
 cargo run -p lievre-gpui-gallery -- --report > gallery/report.md
 cargo run -p lievre-gpui-gallery --features capture -- --capture gallery/out
 ```
@@ -70,6 +70,16 @@ nix develop -c node packages/gpui/gallery/compare/shot.mjs packages/gpui/gallery
 nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3.withPackages (p: [p.pillow])' \
   -c python3 packages/gpui/gallery/scripts/compose.py packages/gpui/gallery/out docs/gpui-foundation
 ```
+
+## 配置の検査
+
+`gallery/tests/layout.rs` は、DESIGN.md「余白と配置」の 3〜5（操作の高さと左右の余白、上下左右の中央、チェックを1行目の中央に）を、GPUI が描いたものから測ります。`cargo test --workspace`（`nix build .#gpui` の中でも）で流れ、ずれた部品があれば止まります。測った表も出ます（`cargo test -p lievre-gpui-gallery --test layout`）。
+
+- 箱は `Window::painted_quads()` の四角を、線の幅を引いた内側で測ります。
+- 字は、外側の div に付けた下線を部品の中の字が継ぐので、`Window::painted_underlines()` から送りの範囲とベースラインを出します。上下は日本語の字面の枠（ベースラインの 0.88em 上から 0.12em 下）、左右は送りの範囲で測ります。
+- 書体は `$LIEVRE_FONT_DIR` から読みます。無ければ止まります（`nix develop ../..#gpui` が指します）。
+- macOS の字の系を主スレッドで動かすので、試験の枠（harness）を使わずに `main` で流します。
+- 部品を足したら、この検査にも足します。
 
 ## 画面の書き出し
 
