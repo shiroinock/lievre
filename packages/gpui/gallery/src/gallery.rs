@@ -356,7 +356,6 @@ fn checks(cx: &App) -> impl IntoElement {
                         .rounded(px(radius::SM))
                         .child(GutterCheckbox::new("g1", "12〜14 行の hunk"))
                         .child(GutterCheckbox::new("g2", "20〜21 行の hunk").checked(true))
-                        .child(GutterCheckbox::new("g3", "30 行の hunk").disabled(true))
                         .child(GutterCheckbox::new("g4", "40 行の hunk").show_focus()),
                 )
                 .child(key(&["j", "k"], "次・前の hunk"))

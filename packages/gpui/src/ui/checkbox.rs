@@ -204,13 +204,14 @@ impl RenderOnce for Checkbox {
 
 /// L10: a checkbox with no visible label, for the hunk gutter. A 16px box inside a 24×24 target.
 /// The name is required (screen readers read it, e.g. the hunk's range); the tooltip is optional.
+/// It has no disabled state: with no label to turn muted, a disabled box would look the same as
+/// one that can be pressed. Leave the box out instead when a hunk cannot be marked.
 #[derive(IntoElement)]
 pub struct GutterCheckbox {
     id: ElementId,
     label: SharedString,
     tooltip: Option<SharedString>,
     checked: bool,
-    disabled: bool,
     show_focus: bool,
     on_toggle: Option<OnToggle>,
 }
@@ -228,17 +229,12 @@ impl GutterCheckbox {
             label,
             tooltip: None,
             checked: false,
-            disabled: false,
             show_focus: false,
             on_toggle: None,
         }
     }
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
-        self
-    }
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
     pub fn show_focus(mut self) -> Self {
@@ -268,13 +264,9 @@ impl RenderOnce for GutterCheckbox {
             .aria_label(self.label)
             .aria_toggled(toggled(self.checked))
             .group(group.clone())
-            .when(!self.disabled, |t| {
-                t.focusable().tab_stop(true).cursor_pointer()
-            })
-            .when(self.disabled, |t| {
-                t.aria_description(DISABLED)
-                    .cursor(gpui::CursorStyle::OperationNotAllowed)
-            })
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
             .flex_none()
             .size(px(GUTTER_TARGET))
             .flex()
@@ -285,7 +277,7 @@ impl RenderOnce for GutterCheckbox {
             .border_color(gpui::transparent_black())
             .focus_visible(move |s| s.border_color(focus))
             .when(self.show_focus, |t| t.border_color(focus))
-            .when_some(self.on_toggle.filter(|_| !self.disabled), |t, f| {
+            .when_some(self.on_toggle, |t, f| {
                 t.on_click(move |_, window, cx| f(next, window, cx))
             })
             .when_some(self.tooltip, |t, tip| {
@@ -294,13 +286,7 @@ impl RenderOnce for GutterCheckbox {
                     gpui::AppContext::new(cx, |_| Tip(tip)).into()
                 })
             })
-            .child(check_box(
-                &p,
-                GUTTER_BOX,
-                self.checked,
-                self.disabled,
-                group,
-            ))
+            .child(check_box(&p, GUTTER_BOX, self.checked, false, group))
     }
 }
 
