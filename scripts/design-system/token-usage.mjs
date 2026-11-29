@@ -42,6 +42,16 @@ export const USAGE = {
   skeleton: '読み込み中の Skeleton の面。',
   overlay: 'ダイアログの後ろを覆う半透明の幕。',
   focus: 'フォーカスの輪郭。lv-accent と同じ色で、どの面の上でも 3:1 以上。必ず残す。',
+  'code-keyword':
+    'コードの色分けの予約語（tree-sitter の keyword）。下の code-* はどれも、lv-surface-raised・lv-success-soft・lv-danger-soft・lv-selected と差分の語の強調の地の上で 4.5:1 以上。',
+  'code-string': 'コードの色分けの文字列。',
+  'code-number': 'コードの色分けの数。',
+  'code-comment': 'コードの色分けのコメント。',
+  'code-function': 'コードの色分けの関数・メソッドの名前。',
+  'code-type': 'コードの色分けの型・クラスの名前。',
+  'code-constant': 'コードの色分けの定数（true・null・大文字の名前など）。',
+  'code-variable': 'コードの色分けの変数と、ほかに当てのない名前。lv-text と同じ。',
+  'code-punctuation': 'コードの色分けの括弧・区切り・演算子。lv-muted と同じ。',
   'font-sans':
     '見出し・本文・ラベルの書体（Lievre Sans：IBM Plex Sans JP を行の中央に置き直したもの）。',
   'font-mono':

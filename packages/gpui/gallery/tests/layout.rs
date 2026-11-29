@@ -24,6 +24,7 @@ use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GutterCheckbox};
+use lievre_gpui::ui::code_view::{self, CodeView};
 use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
@@ -772,6 +773,156 @@ fn kbds(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// CodeView：行は 24px、行番号は溝の右から 12px 手前で右に寄せ、コードは溝のすぐ右から。
+/// 字面の枠（日本語の行で測る）は行の上下の中央。
+fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
+    const SOURCE: &str = "const a = 1;\n// 日本語の注釈\nreturn a;\n\tb;\n";
+    let view = bench.cx.new(|cx| CodeView::new(SOURCE, None, cx));
+    let shot = bench.shoot({
+        let view = view.clone();
+        move |_, _| {
+            div()
+                .w(px(480.0))
+                .h(px(200.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    });
+    let frame = largest(&shot.quads).expect("CodeView の枠");
+    let list = inner(&frame);
+    let gutter = code_view::gutter_width(5);
+    let font = mono(weight::REGULAR);
+    let (descent, _) = bench.shape("日本語", &font, text::MONO_MIN);
+    for (i, label) in ["1", "2", "3"].into_iter().enumerate() {
+        let top = list.origin.y + i as f32 * code_view::ROW;
+        let in_row: Vec<Line> = shot
+            .lines
+            .iter()
+            .copied()
+            .filter(|l| l.underline > top && l.underline < top + code_view::ROW)
+            .collect();
+        let number = in_row
+            .iter()
+            .copied()
+            .filter(|l| l.right <= list.origin.x + gutter)
+            .max_by(|a, b| a.right.total_cmp(&b.right))
+            .unwrap_or_else(|| panic!("{label} 行目の行番号（{in_row:?}）"));
+        let code = in_row
+            .iter()
+            .copied()
+            .filter(|l| l.left >= list.origin.x + gutter - 0.5)
+            .min_by(|a, b| a.left.total_cmp(&b.left))
+            .unwrap_or_else(|| panic!("{label} 行目のコード（{in_row:?}）"));
+        let mut problems = Vec::new();
+        let gap = list.origin.x + gutter - number.right;
+        // GPUI は字の箱を整数の px に切り上げ、字はその左に寄るので、右に寄せた数字の右は
+        // 最大 1px 広くなる（docs/gpui-foundation.md 3節の「見つかったこと」）。
+        if !(-TOL_X..=1.0).contains(&(gap - 12.0)) {
+            problems.push(format!("行番号の右の余白 {gap:.2}px が 12px でない"));
+        }
+        if (code.left - (list.origin.x + gutter)).abs() > TOL_X {
+            problems.push(format!(
+                "コードの左端 {:.2}px が溝の右端からずれている",
+                code.left - list.origin.x - gutter
+            ));
+        }
+        let (t, b) = face(&code, descent, text::MONO_MIN);
+        let mut row = Row {
+            name: format!("CodeView {label} 行目（行番号の右 {gap:.2}px）"),
+            height: code_view::ROW,
+            l: 0.0,
+            r: 0.0,
+            t: t - top,
+            b: top + code_view::ROW - b,
+            problems,
+        };
+        // 字面の枠で上下を測るのは、日本語のある2行目だけ。
+        center_rules(&mut row, false, i == 1);
+        rows.push(row);
+    }
+
+    // 操作：1行目の「a」を押して3行目の「return」の後ろまで引き、⌘C（Ctrl+C）で写す。
+    let pressed: Rc<RefCell<Vec<code_view::CodeViewEvent>>> = Rc::default();
+    bench.cx.update(|_, cx| {
+        let pressed = pressed.clone();
+        cx.subscribe(&view, move |_, event, _| {
+            pressed.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    let cell = text::MONO_MIN / 2.0;
+    let at = |line: usize, column: usize| {
+        gpui::point(
+            px(list.origin.x + gutter + column as f32 * cell + 1.0),
+            px(list.origin.y + (line as f32 + 0.5) * code_view::ROW),
+        )
+    };
+    let none = gpui::Modifiers::default();
+    bench
+        .cx
+        .simulate_mouse_down(at(0, 6), gpui::MouseButton::Left, none);
+    bench
+        .cx
+        .simulate_mouse_move(at(1, 2), gpui::MouseButton::Left, none);
+    bench
+        .cx
+        .simulate_mouse_move(at(2, 6), gpui::MouseButton::Left, none);
+    bench
+        .cx
+        .simulate_mouse_up(at(2, 6), gpui::MouseButton::Left, none);
+    bench.cx.update(|_, cx| code_view::init(cx));
+    bench.cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    });
+    let copied = bench
+        .cx
+        .update(|_, cx| cx.read_from_clipboard())
+        .and_then(|item| item.text());
+    let mut problems = Vec::new();
+    let expected = "a = 1;\n// 日本語の注釈\nreturn";
+    if copied.as_deref() != Some(expected) {
+        problems.push(format!("写した文字が {copied:?}（{expected:?} のはず）"));
+    }
+    let first = pressed.borrow().first().cloned();
+    if !matches!(
+        first,
+        Some(code_view::CodeViewEvent::Pressed { position, .. })
+            if position == lievre_gpui::core::code::Position::new(0, 6)
+    ) {
+        problems.push(format!(
+            "押した位置のイベントが {first:?}（1行目の 6 バイト目のはず）"
+        ));
+    }
+    // タブは4字の空白に描き、押した位置はもとのバイトで返す（4行目の「b」は 1 バイト目）。
+    bench
+        .cx
+        .simulate_mouse_down(at(3, 4), gpui::MouseButton::Left, none);
+    bench
+        .cx
+        .simulate_mouse_up(at(3, 4), gpui::MouseButton::Left, none);
+    let last = pressed.borrow().last().cloned();
+    if !matches!(
+        last,
+        Some(code_view::CodeViewEvent::Pressed { position, .. })
+            if position == lievre_gpui::core::code::Position::new(3, 1)
+    ) {
+        problems.push(format!(
+            "タブの後ろを押した位置が {last:?}（4行目の 1 バイト目のはず）"
+        ));
+    }
+    rows.push(Row {
+        name: "CodeView 押して選んで写す".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -784,6 +935,7 @@ fn main() -> ExitCode {
     checkboxes(&mut bench, &mut rows);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
+    code_view(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");

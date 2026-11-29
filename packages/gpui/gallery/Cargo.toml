@@ -6,7 +6,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-lievre-gpui = { path = ".." }
+lievre-gpui = { path = "..", features = ["lang-typescript", "lang-ruby"] }
 gpui.workspace = true
 gpui_platform.workspace = true
 

@@ -87,3 +87,13 @@ mod tests {
         }
     }
 }
+
+/// The 9000-line TypeScript file hunk-review's trial drew (hunk-review#1 docs/design.md「試しで
+/// 確かめたこと」): 3000 small functions, the same bytes as its old.ts.
+pub fn long_ts() -> String {
+    (0..3000)
+        .map(|i| {
+            format!("export function fn{i}(a: number, b: string): string {{\n  return `${{b}}-${{a + {i}}}`;\n}}\n")
+        })
+        .collect()
+}

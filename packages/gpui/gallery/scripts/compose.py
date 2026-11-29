@@ -26,4 +26,5 @@ for scheme in ["lievre", "slate"]:
         ImageDraw.Draw(out).rectangle([gpui.width, 0, gpui.width + GAP - 1, h], fill=(128, 128, 128))
         out.save(dst / f"components-{scheme}-{mode}.png", optimize=True)
         half(src / f"diff-{scheme}-{mode}.png").save(dst / f"diff-{scheme}-{mode}.png", optimize=True)
+        half(src / f"code-{scheme}-{mode}.png").save(dst / f"code-{scheme}-{mode}.png", optimize=True)
 print(f"wrote {dst}")
