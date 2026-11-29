@@ -173,7 +173,7 @@
           "$ref": "#/$defs/value"
         },
         "overlay": {
-          "$ref": "#/$defs/value"
+          "$ref": "#/$defs/translucent"
         },
         "focus": {
           "$ref": "#/$defs/value"
@@ -318,7 +318,7 @@
           "$ref": "#/$defs/value"
         },
         "overlay": {
-          "$ref": "#/$defs/value"
+          "$ref": "#/$defs/translucent"
         },
         "focus": {
           "$ref": "#/$defs/value"
@@ -329,8 +329,13 @@
   "$defs": {
     "value": {
       "type": "string",
+      "pattern": "^(#[0-9a-fA-F]{6}|var\\(--lv-[a-z0-9-]+\\))$",
+      "description": "#rrggbb、または同じモードの別のトークンを指す var(--lv-名前)"
+    },
+    "translucent": {
+      "type": "string",
       "pattern": "^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|var\\(--lv-[a-z0-9-]+\\))$",
-      "description": "#rrggbb、透明度つきの #rrggbbaa、または同じモードの別のトークンを指す var(--lv-名前)"
+      "description": "#rrggbb、透明度つきの #rrggbbaa、または var(--lv-名前)。透明度つきは overlay だけ"
     }
   }
 }

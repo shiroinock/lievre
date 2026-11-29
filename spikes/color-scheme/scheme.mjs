@@ -23,30 +23,44 @@ const colours = (scope) =>
 /** The default scheme, read from tokens.json (Ink only lists what it changes). */
 export const LIEVRE = {
   name: 'lievre',
+  lievre: 1,
   paper: colours(tokens.paper),
   ink: { ...colours(tokens.paper), ...colours(tokens.ink) },
 };
 export const NAMES = Object.keys(LIEVRE.paper);
 
+const ALIAS = /^var\(--lv-([a-z0-9-]+)\)$/;
+// Only overlay may be translucent: the ratios below read the six opaque digits, so a translucent
+// text colour would pass while the ground shows through it.
+const TRANSLUCENT = new Set(['overlay']);
+const OPAQUE = /^#[0-9a-f]{6}$/i;
+const WITH_ALPHA = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+
 export function resolve(set, key, seen = []) {
   const value = set[key];
   if (value === undefined) throw new Error(`${key} がない`);
-  const alias = /^var\(--lv-([\w-]+)\)$/.exec(value);
+  const alias = ALIAS.exec(value);
   if (!alias) return value;
   if (seen.includes(key)) throw new Error(`${[...seen, key].join(' → ')} が輪になっている`);
   return resolve(set, alias[1], [...seen, key]);
 }
 
-/** Shape errors first (missing or unknown tokens, bad values), then the rules. */
+/** Shape errors first (the schema's rules, plus where each alias points), then the rules. */
 export function check(scheme) {
   const shape = [];
+  if (typeof scheme.name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(scheme.name)) shape.push(`name ${scheme.name} は英小文字と - の名前でない`);
+  if (scheme.lievre !== 1) shape.push(`lievre ${scheme.lievre} は 1 でない`);
   for (const mode of MODES) {
     const set = scheme[mode] ?? {};
     for (const name of NAMES) if (!(name in set)) shape.push(`${mode} ${name} がない`);
     for (const [name, value] of Object.entries(set)) {
-      if (!NAMES.includes(name)) shape.push(`${mode} ${name} は lievre のトークンにない`);
-      else if (!/^(#[0-9a-f]{6}([0-9a-f]{2})?|var\(--lv-[\w-]+\))$/i.test(value))
-        shape.push(`${mode} ${name} の値 ${value} は #rrggbb・#rrggbbaa・var(--lv-…) のどれでもない`);
+      if (!NAMES.includes(name)) { shape.push(`${mode} ${name} は lievre のトークンにない`); continue; }
+      const alias = ALIAS.exec(value)?.[1];
+      if (alias !== undefined) {
+        if (!NAMES.includes(alias)) shape.push(`${mode} ${name} の別名の先 ${alias} は lievre のトークンにない`);
+        else try { resolve(set, name); } catch (e) { shape.push(`${mode} ${e.message}`); }
+      } else if (!(TRANSLUCENT.has(name) ? WITH_ALPHA : OPAQUE).test(value))
+        shape.push(`${mode} ${name} の値 ${value} は ${TRANSLUCENT.has(name) ? '#rrggbb・#rrggbbaa' : '#rrggbb'}・var(--lv-…) のどれでもない`);
     }
   }
   if (shape.length) return { shape, results: [] };
@@ -76,7 +90,7 @@ export function suggest(scheme, rounds = 400) {
     if (!bad) break;
     const set = next[bad.mode];
     // An alias moves the token it points at (focus moves the accent).
-    const target = (k) => /^var\(--lv-([\w-]+)\)$/.exec(set[k])?.[1] ?? k;
+    const target = (k) => ALIAS.exec(set[k])?.[1] ?? k;
     const [fg, bg] = [target(bad.fg), target(bad.bg)];
     const key = FIXED.has(fg) ? bg : fg;
     const other = key === fg ? bg : fg;
@@ -86,6 +100,9 @@ export function suggest(scheme, rounds = 400) {
     if (L + away < 0 || L + away > 1) return { next, stuck: bad };
     set[key] = fromOklch(L + away, C, H);
   }
+  // Out of rounds (dark steps can round to the same #rrggbb): what is still failing is stuck.
+  const left = check(next).results.find((r) => !r.ok);
+  if (left) return { next, stuck: left };
   const changed = [];
   for (const mode of MODES)
     for (const k of NAMES) if (next[mode][k] !== scheme[mode][k]) changed.push({ mode, k, from: scheme[mode][k], to: next[mode][k] });
@@ -145,13 +162,11 @@ function table(schemes) {
 }
 
 function css(scheme) {
-  const body = (set, skip = {}) =>
-    Object.entries(set)
-      .filter(([k, v]) => skip[k] !== v)
-      .map(([k, v]) => `    --lv-${k}: ${v};`)
-      .join('\n');
+  // Both sides list every token: a side that listed only its differences would tie with the default
+  // .lievre[data-theme='ink'] (same specificity, same layer), and the load order would pick.
+  const body = (set) => Object.entries(set).map(([k, v]) => `    --lv-${k}: ${v};`).join('\n');
   const sel = `.lievre[data-scheme='${scheme.name}']`;
-  return `@layer lievre.tokens {\n  ${sel} {\n${body(scheme.paper)}\n  }\n  ${sel}[data-theme='ink'] {\n${body(scheme.ink, scheme.paper)}\n  }\n}\n`;
+  return `@layer lievre.tokens {\n  ${sel} {\n${body(scheme.paper)}\n  }\n  ${sel}[data-theme='ink'] {\n${body(scheme.ink)}\n  }\n}\n`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

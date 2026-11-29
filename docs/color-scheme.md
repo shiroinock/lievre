@@ -1,6 +1,6 @@
 # 配色を外から差し込む作りの設計
 
-lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから作る GPUI 版）を、配色を外から差し込める作りにするための設計です。既定の見た目は今のままにし、自分で作った配色を作って当てるのを楽にします。
+lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `lievre-gpui`）を、配色を外から差し込める作りにするための設計です。既定の見た目は今のままにし、自分で作った配色を作って当てるのを楽にします。
 
 まだ何も実装していません。確かめのための試作を [spikes/color-scheme](../spikes/color-scheme/README.md) に置き、その結果をこの文書に書いています。
 
@@ -18,7 +18,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 | 手元のツール       | `@lievre/tokens` に `lievre-scheme`（`check`・`suggest`・`new`・`css`）。`nix run github:shiroinock/lievre#scheme -- check slate.json` で流せる | 2.3   |
 | React            | `LievreProvider` の `scheme`。名前なら書き出した CSS（`data-scheme`）、JSON なら検査してから CSS 変数を当てる                                   | 3.1   |
 | TUI と GPUI      | `$XDG_CONFIG_HOME/lievre/schemes/<名前>.json` から読む。アプリの設定は `[lievre] scheme = "slate"`（名前かパス）、その場の上書きは `LIEVRE_SCHEME`                                         | 3.2〜 |
-| 試しの配色       | `slate`（青を抑えたもの）。178 組すべてを満たす（5 節）                                                                                          | 5     |
+| 試しの配色       | `slate`（青を抑えたもの）。190 組すべてを満たす（5 節）                                                                                          | 5     |
 
 ## 今の作り
 
@@ -29,9 +29,9 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
   - ロゴ（`logo/`）は窓の塗りが既定の `--lv-accent` と同じ色で固定されている。
   - 見本集（Claude の Design System の Artifact）は既定の配色だけで書き出している。
 - 面のトークン（`--lv-bg`・`--lv-surface*`・`--lv-frame*`・`--lv-on-frame*`）を `@layer lievre.tokens` の外で定義すると、stylelint の `lievre/surface-tokens` が止める。
-- コントラストの検査は2か所に分かれている。Web は `packages/react/src/test/contrast.test.tsx`（`tokens.json` の値で測る）、端末は `packages/tui/src/core/palette.ts` の `PAIRS`（256 色に落とすときにも使う）。
+- コントラストの検査は3か所に分かれている。Web は `packages/react/src/test/contrast.test.tsx`（`tokens.json` の値で測る）、端末は `packages/tui/src/core/palette.ts` の `PAIRS`（256 色に落とすときにも使う）、GPUI は `packages/gpui/src/core/rules.rs` の `RULES`（タブの線と差分の行の組を持つ）。
 - `@lievre/tui` は `tokens.json` を import して、`hex(theme, name)` で色を引く。
-- GPUI 版は、hunk-review の設計（hunk-review#1 の `docs/design.md`）で「Paper と Ink のトークンを GPUI のテーマ（lievre-gpui の中の型）に写す」「設定の `theme = "system" | "paper" | "ink"`」と計画されている。配色の差し込みは、この計画にそのまま足せる形にする（3.3 節）。
+- GPUI 版は `packages/gpui`（crate `lievre-gpui`）にある。`pnpm run tokens` が `src/tokens.rs` に色の `Palette` と配色の `Scheme`（`LIEVRE`・`SLATE`）を書き出す。`SLATE` の元は `packages/gpui/schemes/slate.json`（この設計の試作の `slate.json` を写したもの。足りない色は 1.3 節の b のとおり既定で補う）。見本の窓は `--scheme` と `LIEVRE_SCHEME` で配色を選べる。設定ファイルの `[lievre] scheme` と、JSON を実行時に読むのはまだ無い。差分の語の強調などの案のトークンは `packages/gpui/proposed/tokens.json` に置いている。配色の差し込みは、この作りを `@lievre/tokens` の正に寄せる形で進める（3.3 節）。
 
 言葉の決まり：この文書では、Paper と Ink を **テーマ**、両方のテーマの色の値をひとまとめにしたものを **配色** と呼びます。今のリポジトリでは Storybook のツールバーやデモの切り替えで、Paper / Ink を「配色」と呼んでいる所があります（`packages/react/.storybook/preview.tsx`、`App.tsx` の `aria-label`、`docs/quality-gate.md`）。そちらは「テーマ」に言い換えます（決めたこと 1）。
 
@@ -69,7 +69,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 ```
 
 - キーは `tokens.json` と同じで、`--lv-` を付けない。
-- 値は `#rrggbb`、透明度つきの `#rrggbbaa`（`overlay`）、同じモードの別のトークンを指す `var(--lv-名前)` のどれか。別名の書き方は `tokens.json` と同じにし、新しい書き方を増やさない。
+- 値は `#rrggbb`、同じモードの別のトークンを指す `var(--lv-名前)` のどちらか。透明度つきの `#rrggbbaa` は `overlay` にだけ許す。コントラストは不透明な6桁で測るので、文字の色が透けると、測った比と画面が食い違うため。スキーマと `check` の両方で止める。別名の書き方は `tokens.json` と同じにし、新しい書き方を増やさない。
 - `name` は設定やファイル名で選ぶ名前（英小文字と `-`）。`title` は画面に出す名前。
 - `lievre` は配色の形の版。形を変えるときに上げる。
 - Design Tokens の形（`{"$type": "color", "$value": "…"}`）にはしない。`tokens.json` は交換用なのでその形ですが、配色は人が手で直すものなので、平らな形のほうが書きやすく、差分も読みやすいためです。
@@ -130,7 +130,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 DESIGN.md の約束（文字は 4.5:1、操作の輪郭とフォーカスは 3:1、選択の面は面と 1.3:1・ホバーの面と 1.15:1 など）を、組と下限のデータにします。
 
 - 置き場所は `@lievre/tokens` の `contrast-rules.json`（試作は `spikes/color-scheme/rules.mjs`）。`{ "fg": "on-accent", "bg": "accent", "min": 4.5, "rule": "主な操作の文字" }` を並べる。
-- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS` を合わせると、重なりを除いて1モードに 88 組。これに、決めたこと 9 で足す暗いテーマの枠の 2 組（4.1 節）を Ink にだけ足し、両方で 178 組。
+- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS`、GPUI の `rules.rs` を合わせると、重なりを除いて1モードに 94 組（`rules.rs` にしかないのは、タブの線 `accent / bg`、差分の行の `text`・`subtle` / `success-soft`・`danger-soft`、`selected / surface-raised` の 6 組）。これに、決めたこと 9 で足す暗いテーマの枠の 2 組（4.1 節）を Ink にだけ足し、両方で 190 組。`rules.rs` の `diff-*-emphasis` の組は、案のトークンを配色に足すとき（3.3 節）に一緒に足す。
 - React のテスト、TUI、ツール、GPUI（Rust）が同じデータを読む。今の `contrast.test.tsx` は、このデータを全部の配色（`schemes/*.json`）にかけるテストに置き換える。組を足すのは1か所で済み、Web と端末で答えが食い違わない。
 - 経年の試作の組（汚れた地の上の文字など）は `contrast.test.tsx` に残し、既定の配色だけにかける（決めたこと 6）。
 - 色相の約束（選択に緑を使わない、`accent` と `success` を見分けられる）は、コントラストでは決められない。ツールでは、`accent` と `success` の OKLCH の色相が 40° 以内なら警告だけを出す。
@@ -151,14 +151,14 @@ DESIGN.md の約束（文字は 4.5:1、操作の輪郭とフォーカスは 3:1
 直した値は、組ごとにばらばらに出すと食い違います。試作で、Paper の `accent` だけを明るすぎる `#4f7fc8` にした配色（`spikes/color-scheme/schemes/too-light.json`）を検査すると、4 組が落ちました。
 
 ```text
-slate-too-light ✗ 4/178
+slate-too-light ✗ 4/190
   paper focus / selected 2.92 < 3（フォーカス）
   paper accent / selected 2.92 < 4.5（選択の行の文字）
   paper on-accent / accent 4.04 < 4.5（主な操作の文字）
   paper accent / surface 3.90 < 4.5（端末の強調の文字）
 ```
 
-組ごとに直すと、`focus / selected` は `accent` を `#4c7cc5` に、`on-accent / accent` は `#4676be` に、`accent / selected` は `#3160a6` に、と答えが分かれます（`focus` は `accent` の別名）。`suggest` は全部の組を同時に満たすまで繰り返すので、答えは1つになります。
+組ごとに直すと、`focus / selected` は `accent` を `#4c7cc5` に、`on-accent / accent` は `#4676be` に、`accent / selected` は `#3160a6` に、と答えが分かれます（`focus` は `accent` の別名）。`suggest` は全部の組を同時に満たすまで繰り返すので、答えは1つになります。繰り返しの回数を使い切っても落ちる組が残れば、案を出さずに「直せない」とその組を出します。
 
 ```text
 paper accent #4f7fc8 → #39619c
@@ -169,7 +169,7 @@ paper accent #4f7fc8 → #39619c
 `@lievre/tokens` に、依存のない Node のツール `lievre-scheme` を置きます（試作は `spikes/color-scheme/scheme.mjs`）。
 
 ```sh
-lievre-scheme check slate.json          # slate ✓ 178 ／ 落ちれば理由を並べて 1 で終わる
+lievre-scheme check slate.json          # slate ✓ 190 ／ 落ちれば理由を並べて 1 で終わる
 lievre-scheme suggest slate.json        # 直した値の案（--write で slate.fixed.json に書く）
 lievre-scheme new slate.seed.json       # シードから全部を書き出す
 lievre-scheme css slate.json            # React 向けの CSS（3.1 節）
@@ -178,7 +178,7 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 
 - 関数としても出す：`import { checkScheme, suggestScheme } from '@lievre/tokens/scheme'`。React の Provider と TUI はこの関数を使う。
 - Nix：`flake.nix` に `apps.scheme` を足し、`nix run github:shiroinock/lievre#scheme -- check ~/.config/lievre/schemes/slate.json` で、clone しなくても確かめられるようにする。`apps.default` は今の `lievre-migrate` のまま。
-- 出力は短くする：通れば `slate ✓ 178`、落ちれば `slate ✗ 4/178` と、1組1行の理由。
+- 出力は短くする：通れば `slate ✓ 190`、落ちれば `slate ✗ 4/190` と、1組1行の理由。
 
 ## 3. 差し込み方
 
@@ -188,11 +188,11 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 | --------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | a. CSS 変数を利用者が上書き             | アプリの CSS に `.lievre { --lv-accent: …; }`                                              | lievre に何も足さなくてよい                                                                                      | 検査がどこにもかからない。面のトークンを外で書くことになり、lievre の `surface-tokens` の考え方と食い違う。Ink の書き忘れ |
 | b. 書き出した CSS と名前                | `lievre-scheme css slate.json > slate.css` を読み込み、`<LievreProvider scheme="slate">` | 書き出すときに検査が済む。実行時の計算がない。サーバーで描いても同じ。CSS は `@layer lievre.tokens` の中に出る | 配色を実行時に選ばせる（設定の画面で選ぶ）には、全部の CSS を先に読み込んでおく必要がある                              |
-| c. JSON をそのまま                      | `<LievreProvider scheme={slateJson}>`                                                      | 実行時に読んだ配色（利用者が選んだもの）をそのまま当てられる                                                     | 実行時に検査が回る（178 組の比の計算なので軽い）。値を `style` の CSS 変数で渡す                                       |
+| c. JSON をそのまま                      | `<LievreProvider scheme={slateJson}>`                                                      | 実行時に読んだ配色（利用者が選んだもの）をそのまま当てられる                                                     | 実行時に検査が回る（190 組の比の計算なので軽い）。値を `style` の CSS 変数で渡す                                       |
 
 **推しは b を主にし、c も受ける**（`scheme` は名前か JSON のどちらも取る）。
 
-- `scheme` が名前なら、`data-scheme="slate"` を付けるだけ。CSS は `.lievre[data-scheme='slate']` と `.lievre[data-scheme='slate'][data-theme='ink']` に値を持つ（Ink の側は Paper と違う値だけ）。
+- `scheme` が名前なら、`data-scheme="slate"` を付けるだけ。CSS は `.lievre[data-scheme='slate']` と `.lievre[data-scheme='slate'][data-theme='ink']` に値を持つ。Ink の側も 34 個を全部書く。差分だけにすると、書いていないトークンで `.lievre[data-scheme='slate']` と既定の `.lievre[data-theme='ink']` が同じ詳細度・同じ層で並び、CSS を読み込む順で既定の Ink の値が混ざるため。
 - `scheme` が JSON なら、Provider が `checkScheme` で検査し、通れば今のテーマの側の値を `style` の CSS 変数（`--lv-accent: …`）で当てる。テーマを入れ子で替えたら、入れ子の Provider がもう一方の側の値を当てる。落ちれば既定に戻して `console.error`。
 - ポータル（`PortalSurface`）は、今の `data-theme` と同じく、文脈から `data-scheme` と `style` を引き継ぐ。
 - `scheme` を渡さなければ、DOM も CSS も今と1文字も変わらない（6 節）。
@@ -208,13 +208,14 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 
 ### 3.3 GPUI
 
-hunk-review の設計の段 0a（「Paper と Ink のトークンをテーマに写す」）を、最初から配色の形で作ります。
+`lievre-gpui` にはもう配色の `Scheme` があります（今の作り）。作り直さず、正を `@lievre/tokens` に寄せます。
 
-- `lievre-gpui` の `Theme` は、配色の JSON を serde で読んで作る。既定の配色は `@lievre/tokens` の `schemes/lievre.json` を `include_str!` で埋め込む。
-- 検査は Rust で書く（比の計算は数行）。組と下限は `contrast-rules.json` を埋め込み、TypeScript と同じデータを読む。
+- 配色の JSON は `@lievre/tokens` の `schemes/*.json` を1つの正にする。`packages/gpui/schemes/slate.json` は消し、`pnpm run tokens` が `@lievre/tokens` の `schemes/` から `src/tokens.rs` の `Scheme` を書き出す。既定の配色は今と同じく `tokens.json` から。
+- 組と下限は `rules.rs` の `RULES` をやめ、`contrast-rules.json` から `src/tokens.rs` に書き出す（2.1 節の 94 組には `rules.rs` の組を入れてある）。比の計算（`core::color::contrast`）は Rust のまま。
+- 案のトークン（`proposed/tokens.json` の `diff-*` など）は、`tokens.css` に足すときに配色のトークンにする。足すときは既定の配色と `slate` の両方の値を決め、`rules.rs` の `diff-*-emphasis` の組を 2.1 節のデータに移す。それまでは今と同じく `lievre-gpui` の中の案のまま。
+- 設定の `[lievre] scheme` と、JSON を実行時に読む口（3.4 節の探す順）を足す。読んだ JSON は serde で `Scheme` にし、Rust の検査にかける。落ちれば既定に戻し、標準エラーに1行。
 - TypeScript と Rust で答えが食い違わないよう、`@lievre/tokens` に、通る配色と落ちる配色の見本と、期待する結果（落ちる組と比を小数2桁で）を置き、両方のテストが同じ見本を読む。
 - 配色は外観の切り替え（`observe_window_appearance`）と同じ口で差し替える。配色を替えたら、テーマの global を差し替えて `cx.refresh_windows()`。設定のファイルを見張って、開いたまま替えるのは後でよい。
-- hunk-review の設計で足す予定のトークン（`diff-*`・`code-*`）も、配色のトークンとして足す。足すときは既定の配色と `slate` の両方の値を決め、2.1 節のデータに組を足す。
 
 ### 3.4 アプリの設定と探す順
 
@@ -256,6 +257,7 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 | `DESIGN.md` テーマ（枠）                                   | Paper ではウルトラマリン、Ink では `#191953` まで落とし…ウルトラマリンを面に使ってよいのは、この枠だけ | 言い換える：4.1 節の形。値（`#191953` など）は既定の配色の説明の節へ |
 | `DESIGN.md` 参考との関係                                   | ウルトラマリンを軸にした配色                                                         | 残す（既定の配色の由来の記録）                                                                                 |
 | `docs/component-roadmap.md`（Chip・サイドバー・切り替え） | 選択中に緑を使わない（ウルトラマリン）／Paper ではウルトラマリン／ウルトラマリンの線 | 言い換える：強調の色                                                                                           |
+| `docs/gpui-foundation.md` 色の表                           | 選択と見た印はウルトラマリンの系統                                                   | 言い換える：強調の色の系統                                                                                     |
 | `docs/tui-foundation.md` 約束の表                          | ウルトラマリン（`accent`）は「押せる・選んでいる」だけ                               | 言い換える：強調の色（`accent`）                                                                               |
 | `packages/react/scripts/stylelint-lievre.mjs`             | `surface-tokens` の説明とメッセージの「Paper ではウルトラマリン」                    | 言い換える：（Paper ではウルトラマリン）を消す。メッセージのテストも合わせる                                    |
 | `packages/react/src/App.tsx`                              | 操作の色はウルトラマリン一色／コメントの ultramarine panel                           | 言い換える：操作の色は強調の1色                                                                                |
@@ -264,7 +266,7 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 | `packages/react/.storybook/preview.tsx`                   | ツールバーの「配色」が Paper / Ink、`Ink（深い紺の面）`                              | 言い換える：「テーマ」（Paper / Ink）。配色の切り替えは別のツールバーにする                                    |
 | `packages/react/src/stories/FoundationComponents.stories.tsx`・`Weathered.stories.tsx` | 青い輪郭／青みのある明るい紙・深い紺                                   | 言い換える（前者）。後者は試作の記録なので残す                                                                 |
 | CSS とコードのコメント（`tokens.css`・`lievre.css`・`demo.css`・`tui/src/core/glyphs.ts`） | ultramarine line など                                             | 言い換える：accent・frame                                                                                      |
-| `scripts/design-system/README.md`・`token-usage.mjs`      | ウルトラマリンの `lv-accent`／ウルトラマリンを面に使ってよいのは…                    | 言い換える（見本集の README の元。AGENTS.md の手順どおり、DESIGN.md より先に PR を出す）                       |
+| `scripts/design-system/README.md`・`token-usage.mjs`・`cover.html` | ウルトラマリンの `lv-accent`／ウルトラマリンを面に使ってよいのは…／表紙のコメントの the ultramarine | 言い換える（見本集の README の元。AGENTS.md の手順どおり、DESIGN.md より先に PR を出す）                       |
 | `README.md` ロゴ                                           | 窓の塗りは強調色の `--lv-accent` と同じ色                                            | 残し、「既定の配色の値で固定。配色を替えてもロゴは替わらない」と足す                                           |
 | `references/`・`CHANGELOG.md`                              | 色の名前                                                                             | 残す（記録）                                                                                                   |
 
@@ -341,11 +343,11 @@ DESIGN.md の「4つの約束」の2と「テーマ」の枠の段落を、役�
 | `info-soft` | `#e5ebfb` | `#e5ebfb`（0.94 0.023 269） | `#1b2a5d` | `#1b2a5d`（0.30 0.093 268） |
 | `skeleton` | `#dcdfe9` | `#dde0e2`（0.90 0.004 237） | `#262b5e` | `#28333e`（0.32 0.025 249） |
 | `overlay` | `#0b0d2666` | `#0c111666`（0.17 0.013 249） | `#03041399` | `#03060999`（0.12 0.012 241） |
-| `focus` | 別名 | 別名（） | 別名 | 別名（） |
+| `focus` | 別名（`accent`） | 別名（`accent`） | 別名（`accent`） | 別名（`accent`） |
 
 ### 検査の結果
 
-178 組（Paper 88 組、Ink 90 組）すべてを満たしました。既定の配色も同じく 178 組を満たします。表は、組ごとに、並べた地のうちいちばん低い比です（`node spikes/color-scheme/scheme.mjs table lievre spikes/color-scheme/schemes/slate.json` で出る）。
+190 組（Paper 94 組、Ink 96 組）すべてを満たしました。既定の配色も同じく 190 組を満たします。表は、組ごとに、並べた地のうちいちばん下限に近い比です。下限の組はいちばん低い比、上限の組（暗いテーマの枠）はいちばん高い比を出します（`node spikes/color-scheme/scheme.mjs table lievre spikes/color-scheme/schemes/slate.json` で出る）。
 
 | 決まり | 文字・印 | 地 | 限り | lievre Paper | lievre Ink | slate Paper | slate Ink |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -360,7 +362,7 @@ DESIGN.md の「4つの約束」の2と「テーマ」の枠の段落を、役�
 | 選択の行の文字 | `text` | `selected` | 4.5 | 12.39 | 9.10 | 12.31 | 8.79 |
 | 選択の行の文字 | `muted` | `selected` | 4.5 | 5.63 | 5.45 | 5.64 | 5.25 |
 | 選択の行の文字 | `accent` | `selected` | 4.5 | 6.49 | 5.20 | 5.90 | 5.08 |
-| 選択の面の差 | `selected` | `surface` | 1.3 | 1.35 | 1.69 | 1.34 | 1.74 |
+| 選択の面の差 | `selected` | `surface`・`surface-raised` | 1.3 | 1.35 | 1.52 | 1.34 | 1.56 |
 | 選択の面の差 | `selected` | `bg` | 1.25 | 1.27 | 1.82 | 1.26 | 1.88 |
 | 選択の面の差 | `selected` | `surface-sunken` | 1.15 | 1.16 | 1.87 | 1.16 | 1.94 |
 | メニューの説明 | `muted` | `accent-soft`・`danger-soft` | 4.5 | 6.50 | 6.86 | 6.46 | 6.70 |
@@ -372,6 +374,9 @@ DESIGN.md の「4つの約束」の2と「テーマ」の枠の段落を、役�
 | 知らせの中の操作 | `border-strong` | `success-soft`・`warning-soft`・`danger-soft`・`info-soft` | 3 | 3.09 | 3.07 | 3.06 | 3.13 |
 | 知らせの中の操作 | `focus` | `success-soft`・`warning-soft`・`danger-soft`・`info-soft` | 3 | 7.51 | 6.45 | 6.76 | 6.56 |
 | 操作の輪郭 | `border-strong` | `surface`・`surface-raised`・`surface-sunken` | 3 | 3.10 | 3.77 | 3.08 | 3.78 |
+| 選んだタブの線 | `accent` | `bg` | 3 | 8.24 | 9.47 | 7.41 | 9.57 |
+| 差分の行の文字 | `text` | `success-soft`・`danger-soft` | 4.5 | 14.33 | 11.59 | 14.11 | 11.65 |
+| 差分の行の文字 | `subtle` | `success-soft`・`danger-soft` | 4.5 | 5.02 | 5.75 | 4.97 | 5.82 |
 | 主な操作の文字 | `on-accent` | `accent`・`accent-hover` | 4.5 | 9.06 | 8.73 | 8.16 | 8.76 |
 | 危ない操作の文字 | `on-danger` | `danger` | 4.5 | 6.54 | 9.09 | 6.54 | 9.09 |
 | 枠の文字 | `on-frame` | `frame`・`frame-hover`・`frame-inset` | 4.5 | 7.55 | 13.25 | 6.75 | 12.72 |
@@ -413,7 +418,7 @@ DESIGN.md の「4つの約束」の2と「テーマ」の枠の段落を、役�
 | 1  | `@lievre/tokens`          | `schemes/lievre.json`（`tokens.css` から書き出す）、`color-scheme.schema.json`（同じく書き出す）、`contrast-rules.json`（暗いテーマの枠の 2 組を含む）、`scheme` の関数と `lievre-scheme`、`schemes/slate.json`。`flake.nix` の `apps.scheme` | 変わらない（`tokens.css` と `tokens.json` はそのまま） |
 | 2  | `@lievre/react`           | `contrast.test.tsx` を `contrast-rules.json` × 全部の配色に置き換え。`LievreProvider` の `scheme`。Storybook に配色の切り替え                                             | 変わらない                                      |
 | 3  | `@lievre/tui`             | `palette` に配色、`loadScheme` と XDG、`LIEVRE_SCHEME`。`PAIRS` を `contrast-rules.json` に置き換え                                                                                        | 変わらない                                      |
-| 4  | `lievre-gpui`             | 段 0a を配色の形で作る。Rust の検査と、TypeScript と同じ見本のテスト                                                                                                         | 新しく作るもの                                  |
+| 4  | `lievre-gpui`             | 今ある `Scheme` と `schemes/slate.json`・`rules.rs` を `@lievre/tokens` の `schemes/` と `contrast-rules.json` に寄せる（3.3 節）。設定の `[lievre] scheme` と JSON の読み込み、Rust の検査と、TypeScript と同じ見本のテスト | 変わらない                                      |
 | 5  | アプリ（hunk-review など） | 設定の `[lievre] scheme`                                                                                                                                                           | 省けば既定                                      |
 
 壊さないための約束：
