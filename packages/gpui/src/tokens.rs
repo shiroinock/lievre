@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use crate::core::color::Color;
 
-/// The 34 color tokens of one theme (Paper or Ink), plus the proposed ones. Names are
+/// The 43 color tokens of one theme (Paper or Ink), plus the proposed ones. Names are
 /// tokens.json minus `--lv-`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -45,6 +45,15 @@ pub struct Palette {
     pub skeleton: Color,
     pub overlay: Color,
     pub focus: Color,
+    pub code_keyword: Color,
+    pub code_string: Color,
+    pub code_number: Color,
+    pub code_comment: Color,
+    pub code_function: Color,
+    pub code_type: Color,
+    pub code_constant: Color,
+    pub code_variable: Color,
+    pub code_punctuation: Color,
     // Proposed (proposed/tokens.json), not in tokens.json yet.
     pub diff_add_emphasis: Color,
     pub diff_del_emphasis: Color,
@@ -102,6 +111,15 @@ pub const LIEVRE: Scheme = Scheme {
         skeleton: Color::rgba(0xdcdfe9ff),
         overlay: Color::rgba(0x0b0d2666),
         focus: Color::rgba(0x2424d8ff),
+        code_keyword: Color::rgba(0x8b2babff),
+        code_string: Color::rgba(0x1d6642ff),
+        code_number: Color::rgba(0x8d4614ff),
+        code_comment: Color::rgba(0x55596cff),
+        code_function: Color::rgba(0x1e58aaff),
+        code_type: Color::rgba(0x13636bff),
+        code_constant: Color::rgba(0xa22865ff),
+        code_variable: Color::rgba(0x121640ff),
+        code_punctuation: Color::rgba(0x4a5070ff),
         diff_add_emphasis: Color::rgba(0xb9e4d6ff),
         diff_del_emphasis: Color::rgba(0xf6c8c1ff),
         diff_filler: Color::rgba(0xe8eaf2ff),
@@ -141,6 +159,15 @@ pub const LIEVRE: Scheme = Scheme {
         skeleton: Color::rgba(0x262b5eff),
         overlay: Color::rgba(0x03041399),
         focus: Color::rgba(0xa9b1ffff),
+        code_keyword: Color::rgba(0xdbaceaff),
+        code_string: Color::rgba(0x61d199ff),
+        code_number: Color::rgba(0xedb083ff),
+        code_comment: Color::rgba(0xb9bcc8ff),
+        code_function: Color::rgba(0x9dbfeeff),
+        code_type: Color::rgba(0x39cfdcff),
+        code_constant: Color::rgba(0xeaaacaff),
+        code_variable: Color::rgba(0xeceefeff),
+        code_punctuation: Color::rgba(0xb4b9dcff),
         diff_add_emphasis: Color::rgba(0x1d5446ff),
         diff_del_emphasis: Color::rgba(0x6a302aff),
         diff_filler: Color::rgba(0x070920ff),
@@ -185,6 +212,15 @@ pub const SLATE: Scheme = Scheme {
         skeleton: Color::rgba(0xdde0e2ff),
         overlay: Color::rgba(0x0c111666),
         focus: Color::rgba(0x264f8bff),
+        code_keyword: Color::rgba(0x8b2babff),
+        code_string: Color::rgba(0x1d6642ff),
+        code_number: Color::rgba(0x8d4614ff),
+        code_comment: Color::rgba(0x55596cff),
+        code_function: Color::rgba(0x1e58aaff),
+        code_type: Color::rgba(0x13636bff),
+        code_constant: Color::rgba(0xa22865ff),
+        code_variable: Color::rgba(0x141d26ff),
+        code_punctuation: Color::rgba(0x4c535aff),
         diff_add_emphasis: Color::rgba(0xb9e4d6ff),
         diff_del_emphasis: Color::rgba(0xf6c8c1ff),
         diff_filler: Color::rgba(0xe9ebecff),
@@ -224,6 +260,15 @@ pub const SLATE: Scheme = Scheme {
         skeleton: Color::rgba(0x28333eff),
         overlay: Color::rgba(0x03060999),
         focus: Color::rgba(0x9dbae6ff),
+        code_keyword: Color::rgba(0xdbaceaff),
+        code_string: Color::rgba(0x61d199ff),
+        code_number: Color::rgba(0xedb083ff),
+        code_comment: Color::rgba(0xb9bcc8ff),
+        code_function: Color::rgba(0x9dbfeeff),
+        code_type: Color::rgba(0x39cfdcff),
+        code_constant: Color::rgba(0xeaaacaff),
+        code_variable: Color::rgba(0xecf0f3ff),
+        code_punctuation: Color::rgba(0xb5bcc4ff),
         diff_add_emphasis: Color::rgba(0x1d5446ff),
         diff_del_emphasis: Color::rgba(0x6a302aff),
         diff_filler: Color::rgba(0x080d12ff),
@@ -234,7 +279,7 @@ pub const SLATE: Scheme = Scheme {
 pub const SCHEMES: &[Scheme] = &[LIEVRE, SLATE];
 
 /// Color token names in tokens.json order, then the proposed ones.
-pub const COLOR_NAMES: &[&str] = &["bg", "surface", "surface-raised", "surface-sunken", "text", "muted", "subtle", "border", "border-strong", "accent", "accent-hover", "accent-soft", "on-accent", "selected", "frame", "frame-hover", "frame-inset", "frame-line", "on-frame", "frame-muted", "frame-selected", "on-frame-selected", "success", "success-soft", "warning", "warning-soft", "danger", "danger-soft", "on-danger", "info", "info-soft", "skeleton", "overlay", "focus", "diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
+pub const COLOR_NAMES: &[&str] = &["bg", "surface", "surface-raised", "surface-sunken", "text", "muted", "subtle", "border", "border-strong", "accent", "accent-hover", "accent-soft", "on-accent", "selected", "frame", "frame-hover", "frame-inset", "frame-line", "on-frame", "frame-muted", "frame-selected", "on-frame-selected", "success", "success-soft", "warning", "warning-soft", "danger", "danger-soft", "on-danger", "info", "info-soft", "skeleton", "overlay", "focus", "code-keyword", "code-string", "code-number", "code-comment", "code-function", "code-type", "code-constant", "code-variable", "code-punctuation", "diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
 /// The proposed color tokens (proposed/tokens.json).
 pub const PROPOSED_NAMES: &[&str] = &["diff-add-emphasis", "diff-del-emphasis", "diff-filler"];
 
@@ -276,6 +321,15 @@ impl Palette {
             "skeleton" => self.skeleton,
             "overlay" => self.overlay,
             "focus" => self.focus,
+            "code-keyword" => self.code_keyword,
+            "code-string" => self.code_string,
+            "code-number" => self.code_number,
+            "code-comment" => self.code_comment,
+            "code-function" => self.code_function,
+            "code-type" => self.code_type,
+            "code-constant" => self.code_constant,
+            "code-variable" => self.code_variable,
+            "code-punctuation" => self.code_punctuation,
             "diff-add-emphasis" => self.diff_add_emphasis,
             "diff-del-emphasis" => self.diff_del_emphasis,
             "diff-filler" => self.diff_filler,

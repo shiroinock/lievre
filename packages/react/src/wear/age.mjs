@@ -45,6 +45,20 @@ export const FADE_GROUPS = {
     share: 1,
     names: ['frame', 'frame-hover', 'frame-inset', 'frame-line'],
   },
+  // Code colors fade as the inks do. code-variable and code-punctuation follow text and muted,
+  // so they are with the neutrals.
+  code: {
+    share: 1,
+    names: [
+      'code-keyword',
+      'code-string',
+      'code-number',
+      'code-comment',
+      'code-function',
+      'code-type',
+      'code-constant',
+    ],
+  },
   neutrals: {
     share: 0.5,
     names: [
@@ -63,10 +77,17 @@ export const FADE_GROUPS = {
       'frame-muted',
       'frame-selected',
       'on-frame-selected',
+      'code-variable',
+      'code-punctuation',
     ],
   },
 };
 export const FADED = Object.values(FADE_GROUPS).flatMap((g) => g.names);
+/** The code colors and the rows a code line sits on (hunk-review#1 T4). */
+const CODE_GROUNDS = ['surface-raised', 'success-soft', 'danger-soft', 'selected'];
+const CODE_GROUNDS_OF = Object.fromEntries(
+  [...FADE_GROUPS.code.names, 'code-variable', 'code-punctuation'].map((n) => [n, CODE_GROUNDS]),
+);
 /** Inks a state mark keeps fresh. */
 export const STATE_INKS = FADE_GROUPS.inks.names;
 /**
@@ -143,6 +164,9 @@ function pairs(get, worn, fresh) {
     out.push([focus, bg, 3, 'フォーカスの輪郭']);
   for (const name of ['accent', 'danger'])
     for (const bg of grounds) out.push([fresh(name), bg, 4.5, `状態の印の ${name}`]);
+  for (const name of Object.keys(CODE_GROUNDS_OF))
+    if (has(name))
+      for (const bg of CODE_GROUNDS_OF[name]) out.push([get(name), get(bg), 4.5, `${name} の文字`]);
   out.push([get('selected'), get('surface'), 1.3, '選択の面と面']);
   out.push([get('selected'), get('bg'), 1.25, '選択の面と地']);
   out.push([get('selected'), get('surface-sunken'), 1.15, '選択の面と凹んだ面']);

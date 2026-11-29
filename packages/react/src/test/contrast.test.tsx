@@ -59,6 +59,26 @@ describe('Semantic color contrast', () => {
         );
       });
     }
+    // Code colors (hunk-review#1 T4): on every row a code line can sit on. The diff's word
+    // emphasis is still a proposal (packages/gpui/proposed), checked by lievre-gpui's core::syntax.
+    for (const code of [
+      'keyword',
+      'string',
+      'number',
+      'comment',
+      'function',
+      'type',
+      'constant',
+      'variable',
+      'punctuation',
+    ])
+      for (const background of ['surface-raised', 'success-soft', 'danger-soft', 'selected']) {
+        it(`${theme}: code-${code} / ${background} reaches 4.5:1`, () => {
+          expect(
+            ratio(resolve(set, `code-${code}`), resolve(set, background)),
+          ).toBeGreaterThanOrEqual(4.5);
+        });
+      }
     it(`${theme}: selected menu text reaches 4.5:1`, () => {
       expect(ratio(resolve(set, 'accent'), resolve(set, 'selected'))).toBeGreaterThanOrEqual(4.5);
     });

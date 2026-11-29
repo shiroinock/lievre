@@ -43,6 +43,18 @@
     --lv-overlay: #0b0d2666;
     --lv-focus: var(--lv-accent);
 
+    /* Code colors (syntax highlighting, one per tree-sitter capture). Each reaches 4.5:1 on
+       surface-raised, success-soft, danger-soft and selected, and on the diff's word emphasis. */
+    --lv-code-keyword: #8b2bab;
+    --lv-code-string: #1d6642;
+    --lv-code-number: #8d4614;
+    --lv-code-comment: #55596c;
+    --lv-code-function: #1e58aa;
+    --lv-code-type: #13636b;
+    --lv-code-constant: #a22865;
+    --lv-code-variable: var(--lv-text);
+    --lv-code-punctuation: var(--lv-muted);
+
     /* Type */
     /* Lievre Sans and Lievre Term JP come from @lievre/fonts (@lievre/react/fonts.css): Plex Sans JP
        with its em box in the middle of the line box, and a monospace face whose Latin is half as
@@ -136,6 +148,14 @@
     --lv-info-soft: #1b2a5d;
     --lv-skeleton: #262b5e;
     --lv-overlay: #03041399;
+
+    --lv-code-keyword: #dbacea;
+    --lv-code-string: #61d199;
+    --lv-code-number: #edb083;
+    --lv-code-comment: #b9bcc8;
+    --lv-code-function: #9dbfee;
+    --lv-code-type: #39cfdc;
+    --lv-code-constant: #eaaaca;
   }
 
   /* Density changes control height and padding, never the size of reading text. */
