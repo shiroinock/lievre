@@ -1042,6 +1042,55 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
             };
             center_rules(&mut row, true, true);
             rows.push(row);
+
+            // チェックを押すと Viewed だけが出て、下の行には届かない（選択も残る）。
+            let events: Rc<RefCell<Vec<UnifiedDiffEvent>>> = Rc::default();
+            bench.cx.update(|_, cx| {
+                let events = events.clone();
+                cx.subscribe(&view, move |_, event, _| {
+                    events.borrow_mut().push(event.clone())
+                })
+                .detach();
+                view.update(cx, |v, cx| {
+                    v.select(
+                        Some(lievre_gpui::core::code::Selection {
+                            anchor: lievre_gpui::core::code::Position::new(2, 0),
+                            head: lievre_gpui::core::code::Position::new(3, 2),
+                        }),
+                        cx,
+                    )
+                });
+            });
+            let center = gpui::point(
+                px(b.origin.x + b.size.width / 2.0),
+                px(b.origin.y + b.size.height / 2.0),
+            );
+            bench.cx.simulate_click(center, gpui::Modifiers::default());
+            let got = events.borrow().clone();
+            let selection = bench.cx.update(|_, cx| view.read(cx).selection());
+            let mut problems = Vec::new();
+            if got
+                != [UnifiedDiffEvent::Viewed {
+                    hunk: 0,
+                    viewed: true,
+                }]
+            {
+                problems.push(format!(
+                    "チェックを押して出たイベントが {got:?}（Viewed だけのはず）"
+                ));
+            }
+            if selection.is_none_or(|s| s.is_empty()) {
+                problems.push(format!("チェックを押したら選択が消えた（{selection:?}）"));
+            }
+            rows.push(Row {
+                name: "UnifiedDiff 溝あり チェックを押す".into(),
+                height: 0.0,
+                l: 0.0,
+                r: 0.0,
+                t: 0.0,
+                b: 0.0,
+                problems,
+            });
             continue;
         }
 

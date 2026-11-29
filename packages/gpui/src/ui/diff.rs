@@ -91,7 +91,7 @@ pub(crate) fn band_cell(p: &Palette, hunk: Option<usize>, viewed: &[bool]) -> im
     let cell = div().flex_none().w(px(GUTTER)).h_full();
     match hunk {
         None => cell,
-        Some(h) if viewed[h] => cell
+        Some(h) if viewed.get(h).copied().unwrap_or(false) => cell
             .bg(hsla(p.selected))
             .child(div().w(px(2.0)).h_full().bg(hsla(p.accent))),
         Some(_) => cell.bg(hsla(p.surface_sunken)),
@@ -310,10 +310,14 @@ impl UniformListDecoration for Gutter {
                 move |checked: bool, _: &mut Window, cx: &mut App| on_toggle(i, checked, cx);
             layer = layer.child(
                 div()
+                    .id(("hunk-controls", i))
                     .absolute()
                     .top(px(y))
                     .left_0()
                     .w(px(GUTTER))
+                    // The rows under the layer take presses too (UnifiedDiff selects on them):
+                    // a press on the checkbox or "+" stops here.
+                    .occlude()
                     .flex()
                     .flex_col()
                     .child(
