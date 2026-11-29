@@ -1,6 +1,7 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme lievre|slate] [--page components|diff]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|diff]
+//!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture)
 mod gallery;
@@ -10,7 +11,8 @@ mod samples;
 use gpui::{App, AppContext, Bounds, WindowAppearance, WindowBounds, WindowOptions, px, size};
 
 use crate::gallery::{Gallery, Page};
-use lievre_gpui::core::theme::{self, Theme, ThemeSetting};
+use lievre_gpui::core::schemes;
+use lievre_gpui::core::theme::{Theme, ThemeSetting};
 use lievre_gpui::ui::LievreTheme;
 
 struct Args {
@@ -29,10 +31,8 @@ fn args() -> Result<Args, String> {
         report: false,
         capture: None,
     };
-    // `[lievre] scheme` comes from the app's settings once #74 lands; LIEVRE_SCHEME overrides it.
-    if let Ok(name) = std::env::var("LIEVRE_SCHEME") {
-        out.scheme = theme::scheme(&name).ok_or(format!("配色 {name} が無い"))?;
-    }
+    // --scheme stands for an app's `[lievre] scheme`; LIEVRE_SCHEME overrides it (core::schemes).
+    let mut scheme = None;
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut value = || it.next().ok_or(format!("{arg} に値が要る"));
@@ -43,8 +43,7 @@ fn args() -> Result<Args, String> {
                     .ok_or(format!("--theme {v} は system・paper・ink のどれか"))?;
             }
             "--scheme" => {
-                let v = value()?;
-                out.scheme = theme::scheme(&v).ok_or(format!("配色 {v} が無い"))?;
+                scheme = Some(value()?);
             }
             "--page" => {
                 out.page = match value()?.as_str() {
@@ -70,6 +69,7 @@ fn args() -> Result<Args, String> {
             _ => return Err(format!("知らない引数 {arg}")),
         }
     }
+    out.scheme = schemes::choose(scheme.as_deref());
     Ok(out)
 }
 

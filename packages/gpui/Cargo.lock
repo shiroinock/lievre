@@ -3022,6 +3022,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-pre",
  "icu_segmenter",
+ "serde_json",
 ]
 
 [[package]]

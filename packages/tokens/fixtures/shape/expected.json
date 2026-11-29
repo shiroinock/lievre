@@ -1,0 +1,35 @@
+{
+  "$description": "What reading each sample file gives, on both sides (@lievre/tokens/scheme readScheme and lievre-gpui core::schemes): shape errors (the scheme is not used) and warnings (colors filled from the default, names ignored), by file name. Contrast is checked after this, with fixtures/contrast/.",
+  "files": {
+    "bad-values.json": {
+      "errors": [
+        "name \"Bad Name\" は英小文字と - の名前でない",
+        "lievre 2 は 1 でない",
+        "paper text の値 #111 は #rrggbb・var(--lv-…) のどれでもない",
+        "paper muted の別名の先 nope は lievre のトークンにない",
+        "paper subtle の値 5 は文字列でない",
+        "paper border の値 #12345678 は #rrggbb・var(--lv-…) のどれでもない",
+        "ink text の別名の先 overlay は透明度つきの #03060999。透明度つきは overlay だけ",
+        "ink subtle → subtle が輪になっている",
+        "ink accent → accent-hover → accent が輪になっている",
+        "ink accent-hover → accent → accent-hover が輪になっている",
+        "ink focus → accent → accent-hover → accent が輪になっている"
+      ],
+      "warnings": []
+    },
+    "not-tables.json": {
+      "errors": [
+        "paper が表でない",
+        "ink がない"
+      ],
+      "warnings": []
+    },
+    "sparse.json": {
+      "errors": [],
+      "warnings": [
+        "配色 slate-sparse：skeleton・focus を既定で補った",
+        "配色 slate-sparse：a-typo・old-token は知らない名前"
+      ]
+    }
+  }
+}

@@ -6,5 +6,6 @@ pub mod diff;
 pub mod kinsoku;
 pub mod line;
 pub mod rules;
+pub mod schemes;
 pub mod theme;
 pub mod tracking;
