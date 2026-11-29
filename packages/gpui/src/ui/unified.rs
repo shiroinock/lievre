@@ -66,8 +66,8 @@ pub struct UnifiedDiff {
     /// Digits of the widest line number (at least 3).
     digits: usize,
     hunks: bool,
-    /// The "viewed" mark of each hunk (drawn only with the hunk gutter).
-    pub viewed: Vec<bool>,
+    /// The "viewed" mark of each hunk (drawn only with the hunk gutter), one per hunk.
+    viewed: Vec<bool>,
     selection: Option<Selection>,
     selecting: bool,
     focus: FocusHandle,
@@ -210,6 +210,19 @@ impl UnifiedDiff {
     /// "viewed" checkbox and "+" at its top.
     pub fn show_hunks(&mut self, show: bool, cx: &mut Context<Self>) {
         self.hunks = show;
+        cx.notify();
+    }
+
+    /// The "viewed" mark of each hunk.
+    pub fn viewed(&self) -> &[bool] {
+        &self.viewed
+    }
+
+    /// Sets the "viewed" marks (as restored from a saved review). Marks past the last hunk are
+    /// dropped, and missing ones are not viewed.
+    pub fn set_viewed(&mut self, mut viewed: Vec<bool>, cx: &mut Context<Self>) {
+        viewed.resize(self.diff.hunks.len(), false);
+        self.viewed = viewed;
         cx.notify();
     }
 
@@ -410,13 +423,15 @@ impl Render for UnifiedDiff {
                     rows: self.diff.hunks[h].rows.clone(),
                     label: self.diff.hunks[h].label(&self.diff.rows).into(),
                     header: self.diff.hunks[h].header().into(),
-                    viewed: self.viewed[h],
+                    viewed: self.viewed.get(h).copied().unwrap_or(false),
                 })
                 .collect();
             let view = cx.entity().downgrade();
             list.with_decoration(Gutter::new(bands, move |hunk, viewed, cx| {
                 view.update(cx, |this, cx| {
-                    this.viewed[hunk] = viewed;
+                    if let Some(mark) = this.viewed.get_mut(hunk) {
+                        *mark = viewed;
+                    }
                     cx.emit(UnifiedDiffEvent::Viewed { hunk, viewed });
                     cx.notify();
                 })
