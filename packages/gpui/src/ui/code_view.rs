@@ -88,14 +88,14 @@ impl CodeView {
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
         };
-        view.set_text(source, syntax);
+        view.set_text(source, syntax, cx);
         view
     }
 
     /// Replaces the text (the selection is dropped). Coloring runs here, on the caller's thread:
     /// about 80 ms for 9000 lines of TypeScript. For a much larger file, pass `None` and color
     /// it off the UI thread with [`Syntax::highlight`], then hand the result to [`Self::set_spans`].
-    pub fn set_text(&mut self, source: &str, syntax: Option<&Syntax>) {
+    pub fn set_text(&mut self, source: &str, syntax: Option<&Syntax>, cx: &mut Context<Self>) {
         self.lines = Arc::new(
             syntax::lines(source)
                 .map(|l| SharedString::from(l.to_string()))
@@ -111,12 +111,12 @@ impl CodeView {
                 .collect(),
         );
         self.selection = None;
-        self.set_spans(syntax.map(|s| s.highlight(source)).unwrap_or_default());
+        self.set_spans(syntax.map(|s| s.highlight(source)).unwrap_or_default(), cx);
     }
 
     /// Sets the syntax colors (from [`Syntax::highlight`] on the same text), as bytes of each
     /// source line. An empty list draws the text in one color.
-    pub fn set_spans(&mut self, spans: Vec<Vec<Span>>) {
+    pub fn set_spans(&mut self, spans: Vec<Vec<Span>>, cx: &mut Context<Self>) {
         let shown = &self.shown;
         self.spans = Arc::new(
             spans
@@ -134,6 +134,7 @@ impl CodeView {
                 })
                 .collect(),
         );
+        cx.notify();
     }
 
     pub fn line_count(&self) -> usize {
@@ -161,11 +162,12 @@ impl CodeView {
     }
 
     /// Scrolls so `line` (from 0) is at the top, as a jump to a definition would.
-    pub fn scroll_to_line(&self, line: usize) {
+    pub fn scroll_to_line(&self, line: usize, cx: &mut Context<Self>) {
         self.scroll.scroll_to_item_strict(
             line.min(self.lines.len().saturating_sub(1)),
             ScrollStrategy::Top,
         );
+        cx.notify();
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {

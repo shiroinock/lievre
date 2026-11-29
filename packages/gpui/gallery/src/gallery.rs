@@ -371,7 +371,7 @@ impl Gallery {
     pub fn select_sample(code: &Entity<CodeView>, cx: &mut App) {
         use lievre_gpui::core::code::Selection;
         code.update(cx, |view, cx| {
-            view.scroll_to_line(4500);
+            view.scroll_to_line(4500, cx);
             view.select(
                 Some(Selection {
                     anchor: Position::new(4503, 9),

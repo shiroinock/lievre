@@ -101,8 +101,8 @@ pub struct Tabs {
 }
 
 impl Tabs {
-    /// The drawn text of `source` (each tab up to the next multiple of [`TAB`] characters) and
-    /// the map back.
+    /// The drawn text of `source` (each tab up to the next multiple of [`TAB`] cells, counting a
+    /// wide character such as 日 as two, as the mono face draws it) and the map back.
     pub fn expand(source: &str) -> (String, Tabs) {
         if !source.contains('\t') {
             return (source.to_string(), Tabs::default());
@@ -119,7 +119,7 @@ impl Tabs {
                 column += n;
             } else {
                 out.push(c);
-                column += 1;
+                column += unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
             }
         }
         map.push(out.len());
@@ -140,7 +140,9 @@ impl Tabs {
         if self.map.is_empty() {
             shown
         } else {
-            self.map.partition_point(|&s| s <= shown).saturating_sub(1)
+            // Every byte of a character maps to the same place: go back to its first byte.
+            let i = self.map.partition_point(|&s| s <= shown).saturating_sub(1);
+            self.map.partition_point(|&s| s < self.map[i])
         }
     }
 }
@@ -258,6 +260,14 @@ mod tests {
         let (shown, tabs) = Tabs::expand("ab\tc");
         assert_eq!(shown, "ab  c");
         assert_eq!((tabs.shown(3), tabs.source(4)), (4, 3));
+        // A press on a wide character after a tab is its first byte, not its last.
+        let (shown, tabs) = Tabs::expand("\t// 日本");
+        assert_eq!(shown, "    // 日本");
+        assert_eq!((tabs.source(7), tabs.source(10), tabs.source(8)), (4, 7, 4));
+        // A wide character takes two cells, so the tab after it reaches the next stop.
+        let (shown, tabs) = Tabs::expand("日本\tx");
+        assert_eq!(shown, "日本    x");
+        assert_eq!(tabs.source(10), 7);
         let (shown, tabs) = Tabs::expand("plain");
         assert_eq!(
             (shown.as_str(), tabs.shown(3), tabs.source(3)),
