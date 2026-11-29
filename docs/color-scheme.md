@@ -6,7 +6,9 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 
 ## 要点
 
-| 決めること       | 推し                                                                                                                                             | 節    |
+10 個の問いは、すべてユーザーが決めました（最後の「決めたこと」）。
+
+| 決めること       | 決めたこと                                                                                                                                             | 節    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
 | 配色の形         | 34 個の色のトークンを、Paper と Ink の両方とも全部書いた JSON を1つの正にする。読み込む側は全部書いた形だけを読む                                | 1.2   |
 | 種から作る       | 全部書いた形を書き出す道具の入力にする。読み込む側は種を知らない                                                                                 | 1.2   |
@@ -15,8 +17,8 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 | 確かめの決まり   | 今は React の試験と TUI に分かれている組と下限を、1つのデータ（`@lievre/tokens`）にまとめ、React・TUI・道具・GPUI が同じものを読む               | 2.1   |
 | 手元の道具       | `@lievre/tokens` に `lievre-scheme`（`check`・`suggest`・`new`・`css`）。`nix run github:shiroinock/lievre#scheme -- check slate.json` で流せる | 2.3   |
 | React            | `LievreProvider` の `scheme`。名前なら書き出した CSS（`data-scheme`）、JSON なら検査してから CSS 変数を当てる                                   | 3.1   |
-| TUI と GPUI      | `$XDG_CONFIG_HOME/lievre/schemes/<名前>.json` から読む。アプリの設定は `scheme = "slate"`（名前かパス）                                         | 3.2〜 |
-| 試しの配色       | `slate`（青を抑えたもの）。176 組すべてを満たす（5 節）                                                                                          | 5     |
+| TUI と GPUI      | `$XDG_CONFIG_HOME/lievre/schemes/<名前>.json` から読む。アプリの設定は `[lievre] scheme = "slate"`（名前かパス）、その場の上書きは `LIEVRE_SCHEME`                                         | 3.2〜 |
+| 試しの配色       | `slate`（青を抑えたもの）。178 組すべてを満たす（5 節）                                                                                          | 5     |
 
 ## 今の作り
 
@@ -31,7 +33,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 - `@lievre/tui` は `tokens.json` を import して、`hex(theme, name)` で色を引く。
 - GPUI 版は、hunk-review の設計（hunk-review#1 の `docs/design.md`）で「Paper と Ink のトークンを GPUI のテーマ（lievre-gpui の中の型）に写す」「設定の `theme = "system" | "paper" | "ink"`」と計画されている。配色の差し込みは、この計画にそのまま足せる形にする（3.3 節）。
 
-言葉の決まり：この文書では、Paper と Ink を **テーマ**、両方のテーマの色の値をひとまとめにしたものを **配色** と呼びます。今のリポジトリでは Storybook のツールバーやデモの切り替えで、Paper / Ink を「配色」と呼んでいる所があります（`packages/react/.storybook/preview.tsx`、`App.tsx` の `aria-label`、`docs/quality-gate.md`）。この設計を採るなら、そちらは「テーマ」か「明暗」に言い換えます（決めてほしいこと 1）。
+言葉の決まり：この文書では、Paper と Ink を **テーマ**、両方のテーマの色の値をひとまとめにしたものを **配色** と呼びます。今のリポジトリでは Storybook のツールバーやデモの切り替えで、Paper / Ink を「配色」と呼んでいる所があります（`packages/react/.storybook/preview.tsx`、`App.tsx` の `aria-label`、`docs/quality-gate.md`）。そちらは「テーマ」に言い換えます（決めたこと 1）。
 
 ## 1. 配色の形
 
@@ -50,7 +52,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 | C. 種＋上書き            | 種から作り、気に入らないトークンだけ値を書く                 | 楽さと細かさの両方                                                                      | B の困るところをそのまま持つ。上書きが種の変更でどう効くかが読みにくい                             |
 | **D. 正は A、種は道具へ** | 読み込む側は A だけを読む。種は道具の入力で、A を書き出す    | 読み込む側は A の簡単さのまま。作る人は種から始めて、出た A の気に入らない所だけを直せる | 種を変えたら書き出し直す手間がある                                                                 |
 
-**推しは D**。生成は色の計算と直しの繰り返しを含み、React・TUI・GPUI（Rust）の3か所で同じ答えを出させるのは割に合いません。生成は道具（Node）の中に1つだけ置き、読み込む側は書いた値を引いて検査するだけにします。種は、書き出した配色の `seed` に記録として残し、`lievre-scheme new` で同じ種から作り直せるようにします（読み込む側は `seed` を見ない）。
+**D に決めました**（決めたこと 3）。生成は色の計算と直しの繰り返しを含み、React・TUI・GPUI（Rust）の3か所で同じ答えを出させるのは割に合いません。生成は道具（Node）の中に1つだけ置き、読み込む側は書いた値を引いて検査するだけにします。種は、書き出した配色の `seed` に記録として残し、`lievre-scheme new` で同じ種から作り直せるようにします（読み込む側は `seed` を見ない）。
 
 ### 1.3 JSON の形とスキーマ
 
@@ -82,7 +84,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 | **b. 既定で補って、補ったあと検査** | 足りないトークンは既定の配色の値で補い、補ったあとの全体を検査する。通れば警告つきで使う |
 | c. 生成で補う                       | `seed` があれば、足りない分だけ種から作る                                                |
 
-**推しは b**。新しいトークンは、たいてい既存の地に重ねる色（差分の地、色分けの字）なので、既定の値を補うと配色の地の上で足りないことがあります。そのときは検査が落ちて断るので、黙って読めない色が出ることはありません。c は 1.2 節の理由で読み込む側に生成を持たせないため採りません（道具の `lievre-scheme upgrade` で種から補うのはよい）。知らない名前（古いトークン、書き間違い）は、読み込む側では無視して警告、道具とスキーマでは誤りにします。
+**b に決めました**（決めたこと 4）。補ったトークンの名前は、読み込む側が知らせます（React は `console.warn`、TUI と GPUI は標準エラーに `配色 slate：diff-filler・code-keyword を既定で補った` の1行。道具の `check` も同じ行を出す）。新しいトークンは、たいてい既存の地に重ねる色（差分の地、色分けの字）なので、既定の値を補うと配色の地の上で足りないことがあります。そのときは検査が落ちて断るので、黙って読めない色が出ることはありません。c は 1.2 節の理由で読み込む側に生成を持たせないため採りません（道具の `lievre-scheme upgrade` で種から補うのはよい）。知らない名前（古いトークン、書き間違い）は、読み込む側では無視して警告、道具とスキーマでは誤りにします。
 
 ### 1.4 生成の決め方
 
@@ -100,7 +102,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 - `neutral`：地・文字・線（`bg`・`surface*`・`text`・`muted`・`subtle`・`border*`・`skeleton`・`overlay`）の色相と彩度。彩度は Paper の `text` の彩度で、ほかのトークンは既定の配色での比を保つ。
 - `accent`：強調（`accent`・`accent-hover`・`accent-soft`・`on-accent`・`selected`）の色相と彩度。Ink は暗い地の上で同じ彩度だと強く見えるので、モードごとに持つ。
 - `frame`：アプリの枠を強調の色で塗る（`"accent"`、既定の配色と同じ）か、地の色で塗る（`"neutral"`）か。
-- 状態の色は種に入れず、既定のまま。変えたいときは書き出したあと手で直す。
+- `status`：状態の色（`success`・`warning`・`danger`・`info` と `*-soft`）の色相と彩度。**省ける**（決めたこと 5）。省いたときは強調の色から作る：`success`・`warning`・`danger` は緑・黄・赤の色相を既定のまま保ち、彩度だけを強調と同じ比（種の強調の彩度 ÷ 既定の強調の彩度）で下げる。`info` は色相も強調に合わせる。明るさは、ほかのトークンと同じく既定のものを使う。強調を抑えた配色で、状態の色だけが目立つ（試しの `slate` の `info` のような）ことを防ぐため。`on-danger` は `danger` に合わせる。
 
 色空間の比べ方：
 
@@ -113,11 +115,11 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 
 **推しは OKLCH**。生成は次の3段です（試作の `generate`）。
 
-1. トークンごとに、既定の配色の OKLCH の明るさ（L）をそのまま使う。既定の配色は 176 組を満たすように明るさを詰めてあるので、その明るさの並びを型として借りる。
+1. トークンごとに、既定の配色の OKLCH の明るさ（L）をそのまま使う。既定の配色は 2.1 節の組をすべて満たすように明るさを詰めてあるので、その明るさの並びを型として借りる。
 2. 色相を種の `hue` に、彩度を種の `chroma` ×（既定での比）にする。sRGB に入らなければ、彩度だけを下げて入れる。
 3. 検査して、落ちた組があれば、動かしてよい側（文字や印。地や、白に固定した `on-accent` などは動かさない）の明るさを 0.005 ずつ地から離す。全部通るまで繰り返す。
 
-`slate` では、手順 3 で直したトークンは 0 個でした。明るさを保つだけで、色相を 250〜258 に替え、彩度を既定の 3〜6 割に下げても、176 組すべてが下限を超えました。手順 3 は、彩度を上げた種や、既定から色相を大きく離した種のための安全網です。
+`slate` では、手順 3 で直したトークンは 0 個でした。明るさを保つだけで、色相を 250〜258 に替え、彩度を既定の 3〜6 割に下げても、すべての組が下限を超えました。手順 3 は、彩度を上げた種や、既定から色相を大きく離した種のための安全網です。
 
 既定の配色（`lievre`）は種から作らず、今の `tokens.css` の値を正のまま置きます。既定の色相はトークンごとに 269〜286 と少しずつ違い、1つの色相の種では同じ値に戻らないためです。
 
@@ -128,9 +130,9 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、これから�
 DESIGN.md の約束（文字は 4.5:1、操作の輪郭とフォーカスは 3:1、選択の面は面と 1.3:1・ホバーの面と 1.15:1 など）を、組と下限のデータにします。
 
 - 置き場所は `@lievre/tokens` の `contrast-rules.json`（試作は `spikes/color-scheme/rules.mjs`）。`{ "fg": "on-accent", "bg": "accent", "min": 4.5, "rule": "主な操作の文字" }` を並べる。
-- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS` を合わせると、重なりを除いて1モードに 88 組、両方で 176 組。
+- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS` を合わせると、重なりを除いて1モードに 88 組。これに、決めたこと 9 で足す暗いテーマの枠の 2 組（4.1 節）を Ink にだけ足し、両方で 178 組。
 - React の試験、TUI、道具、GPUI（Rust）が同じデータを読む。今の `contrast.test.tsx` は、このデータを全部の配色（`schemes/*.json`）にかける試験に置き換える。組を足すのは1か所で済み、Web と端末で答えが食い違わない。
-- 経年の試作の組（汚れた地の上の文字など）は、経年が試作のうちは `contrast.test.tsx` に残す（決めてほしいこと 6）。
+- 経年の試作の組（汚れた地の上の文字など）は `contrast.test.tsx` に残し、既定の配色だけにかける（決めたこと 6）。
 - 色相の約束（選択に緑を使わない、`accent` と `success` を見分けられる）は、コントラストでは決められない。道具では、`accent` と `success` の OKLCH の色相が 40° 以内なら警告だけを出す。
 
 ### 2.2 満たさない配色を断るか、直すか
@@ -149,7 +151,7 @@ DESIGN.md の約束（文字は 4.5:1、操作の輪郭とフォーカスは 3:1
 直した値は、組ごとにばらばらに出すと食い違います。試作で、Paper の `accent` だけを明るすぎる `#4f7fc8` にした配色（`spikes/color-scheme/schemes/too-light.json`）を検査すると、4 組が落ちました。
 
 ```text
-slate-too-light ✗ 4/176
+slate-too-light ✗ 4/178
   paper focus / selected 2.92 < 3（フォーカス）
   paper accent / selected 2.92 < 4.5（選択の行の文字）
   paper on-accent / accent 4.04 < 4.5（主な操作の文字）
@@ -167,7 +169,7 @@ paper accent #4f7fc8 → #39619c
 `@lievre/tokens` に、依存のない Node の道具 `lievre-scheme` を置きます（試作は `spikes/color-scheme/scheme.mjs`）。
 
 ```sh
-lievre-scheme check slate.json          # slate ✓ 176 ／ 落ちれば理由を並べて 1 で終わる
+lievre-scheme check slate.json          # slate ✓ 178 ／ 落ちれば理由を並べて 1 で終わる
 lievre-scheme suggest slate.json        # 直した値の案（--write で slate.fixed.json に書く）
 lievre-scheme new slate.seed.json       # 種から全部を書き出す
 lievre-scheme css slate.json            # React 向けの CSS（3.1 節）
@@ -176,7 +178,7 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 
 - 関数としても出す：`import { checkScheme, suggestScheme } from '@lievre/tokens/scheme'`。React の Provider と TUI はこの関数を使う。
 - Nix：`flake.nix` に `apps.scheme` を足し、`nix run github:shiroinock/lievre#scheme -- check ~/.config/lievre/schemes/slate.json` で、clone しなくても確かめられるようにする。`apps.default` は今の `lievre-migrate` のまま。
-- 出力は短くする：通れば `slate ✓ 176`、落ちれば `slate ✗ 4/176` と、1組1行の理由。
+- 出力は短くする：通れば `slate ✓ 178`、落ちれば `slate ✗ 4/178` と、1組1行の理由。
 
 ## 3. 差し込み方
 
@@ -186,7 +188,7 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 | --------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | a. CSS 変数を利用者が上書き             | アプリの CSS に `.lievre { --lv-accent: …; }`                                              | lievre に何も足さなくてよい                                                                                      | 検査がどこにもかからない。面のトークンを外で書くことになり、lievre の `surface-tokens` の考え方と食い違う。Ink の書き忘れ |
 | b. 書き出した CSS と名前                | `lievre-scheme css slate.json > slate.css` を読み込み、`<LievreProvider scheme="slate">` | 書き出すときに検査が済む。実行時の計算がない。サーバーで描いても同じ。CSS は `@layer lievre.tokens` の中に出る | 配色を実行時に選ばせる（設定の画面で選ぶ）には、全部の CSS を先に読み込んでおく必要がある                              |
-| c. JSON をそのまま                      | `<LievreProvider scheme={slateJson}>`                                                      | 実行時に読んだ配色（利用者が選んだもの）をそのまま当てられる                                                     | 実行時に検査が回る（176 組の比の計算なので軽い）。値を `style` の CSS 変数で渡す                                       |
+| c. JSON をそのまま                      | `<LievreProvider scheme={slateJson}>`                                                      | 実行時に読んだ配色（利用者が選んだもの）をそのまま当てられる                                                     | 実行時に検査が回る（178 組の比の計算なので軽い）。値を `style` の CSS 変数で渡す                                       |
 
 **推しは b を主にし、c も受ける**（`scheme` は名前か JSON のどちらも取る）。
 
@@ -194,8 +196,8 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 - `scheme` が JSON なら、Provider が `checkScheme` で検査し、通れば今のテーマの側の値を `style` の CSS 変数（`--lv-accent: …`）で当てる。テーマを入れ子で替えたら、入れ子の Provider がもう一方の側の値を当てる。落ちれば既定に戻して `console.error`。
 - ポータル（`PortalSurface`）は、今の `data-theme` と同じく、文脈から `data-scheme` と `style` を引き継ぐ。
 - `scheme` を渡さなければ、DOM も CSS も今と1文字も変わらない（6 節）。
-- props の名前は、CSS の `color-scheme`（明暗の意味）と紛れないよう `colorScheme` ではなく `scheme` にする（決めてほしいこと 2）。
-- 経年の試作：`scheme` を渡したときは、焼いた `age.css` が既定の配色の値を持つので使えない。`age` は配色の値から計算し直す live の形（`liveAgeStyle`）だけにするか、配色を差し込んだときは `age` を `none` にする（決めてほしいこと 6）。
+- props の名前は `scheme` にする（決めたこと 2）。lievre の文書では「`scheme` は配色。明るい・暗いは `theme`」と決め、`LievreProvider` の説明（`/** */`、`llms.txt` に出る）にもそう書く。CSS の `color-scheme` は明暗の意味なので、`scheme` の説明には「CSS の `color-scheme` とは別のもの」と1行添える。
+- 経年と質感の試作：当面は既定の配色だけで効かせる（決めたこと 6）。既定でない配色を渡したときは、`wear` と `age` を `off`・`none` にし、開発中は `console.warn` で1度だけ知らせる。焼いた `age.css` と `wear.config.json` の `tones` が既定の配色の値を持つためで、配色に合わせて計算し直すのは試作の採否が決まってからにする。DESIGN.md と llms.txt の `wear`・`age` の説明に「既定の配色でだけ効く」と書く。
 
 ### 3.2 TUI
 
@@ -222,8 +224,14 @@ hunk-review の設計の段 0a（「Paper と Ink のトークンをテーマに
 # $XDG_CONFIG_HOME/hunk-review/config.toml
 [ui]
 theme = "system"   # "system"（既定）・"paper"・"ink"
+
+[lievre]
 scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 ```
+
+- アプリの設定ファイルと環境変数では、配色を必ず lievre の名前を付けて書く（`[lievre]` の表の `scheme`、環境変数 `LIEVRE_SCHEME`）。裸の `scheme` は設定に書かない（決めたこと 2）。アプリの設定には URL の scheme や色の明暗など、別の意味の `scheme` が出てくることがあるため。
+- 効く順は、環境変数 `LIEVRE_SCHEME` → アプリの設定（`[lievre] scheme`）→ 既定（`lievre`）（決めたこと 7）。
+- `LIEVRE_SCHEME` は上書きのためのもの：設定を書き換えずにその場で配色を試す、配色ごとに画面を撮る（`LIEVRE_SCHEME=slate hunk-review …`）。値は設定と同じく名前かパス。
 
 名前のときに探す順：
 
@@ -232,8 +240,7 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 3. 同梱の配色（`lievre`・`slate`）
 
 - `/` を含むか `.json` で終われば、パスとして読む。
-- 置き場所の名前は、Paper / Ink の「テーマ」と紛れないよう `themes/` ではなく `schemes/` にする（決めてほしいこと 1）。
-- lievre を使うアプリをまとめて替える環境変数 `LIEVRE_SCHEME` を、アプリの設定より強いものとして置くかどうか（決めてほしいこと 7）。
+- 置き場所の名前は、Paper / Ink の「テーマ」と紛れないよう `themes/` ではなく `schemes/` にする（決めたこと 1）。
 - 配色は読むだけ。lievre もアプリも、配色の置き場所に書き込まない。
 
 ## 4. ウルトラマリンに結びついた文言
@@ -242,11 +249,11 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 
 | 場所                                                      | 今の文言                                                                             | 扱い                                                                                                           |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `DESIGN.md` 4つの約束の2                                   | ウルトラマリンは「押せる・選んでいる」                                               | 言い換える：強調の色（`--lv-accent`）は「押せる・選んでいる」。既定の配色ではウルトラマリン                    |
+| `DESIGN.md` 4つの約束の2                                   | ウルトラマリンは「押せる・選んでいる」                                               | 言い換える：強調の色（`lv-accent`）は、押せるもの・選んでいるものだけに使う。色の名前は約束に書かず、既定の配色の説明の節へ（4.1 節）                    |
 | `DESIGN.md` トークンの表                                   | 面・文字・操作の値（Paper `#F3F4F8` など）                                           | 残す。表の上に「値は既定の配色（lievre）のもの」と書く                                                         |
 | `DESIGN.md` トークンの表の下                               | 左端にウルトラマリンの線も引きます                                                   | 言い換える：左端に強調の色の線も引きます                                                                       |
 | `DESIGN.md` テーマ                                         | Paper：青みのある明るい作業面。Ink：深い紺の面。アクセントは明るいウルトラマリン     | 言い換える：Paper は明るい作業面、Ink は暗い作業面。色味は配色が決める。既定の配色の色味は新しい「配色」の節へ |
-| `DESIGN.md` テーマ（枠）                                   | Paper ではウルトラマリン、Ink では `#191953` まで落とし…ウルトラマリンを面に使ってよいのは、この枠だけ | 言い換える：強調の色を面に使ってよいのは枠だけ。枠を強調の色で塗るか地の色で塗るかは配色が決める。値は既定の配色の説明へ |
+| `DESIGN.md` テーマ（枠）                                   | Paper ではウルトラマリン、Ink では `#191953` まで落とし…ウルトラマリンを面に使ってよいのは、この枠だけ | 言い換える：4.1 節の形。値（`#191953` など）は既定の配色の説明の節へ |
 | `DESIGN.md` 参考との関係                                   | ウルトラマリンを軸にした配色                                                         | 残す（既定の配色の由来の記録）                                                                                 |
 | `docs/component-roadmap.md`（Chip・サイドバー・切り替え） | 選択中に緑を使わない（ウルトラマリン）／Paper ではウルトラマリン／ウルトラマリンの線 | 言い換える：強調の色                                                                                           |
 | `docs/tui-foundation.md` 約束の表                          | ウルトラマリン（`accent`）は「押せる・選んでいる」だけ                               | 言い換える：強調の色（`accent`）                                                                               |
@@ -260,6 +267,30 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 | `scripts/design-system/README.md`・`token-usage.mjs`      | ウルトラマリンの `lv-accent`／ウルトラマリンを面に使ってよいのは…                    | 言い換える（見本集の README の元。AGENTS.md の手順どおり、DESIGN.md より先に PR を出す）                       |
 | `README.md` ロゴ                                           | 窓の塗りは強調色の `--lv-accent` と同じ色                                            | 残し、「既定の配色の値で固定。配色を替えてもロゴは替わらない」と足す                                           |
 | `references/`・`CHANGELOG.md`                              | 色の名前                                                                             | 残す（記録）                                                                                                   |
+
+### 4.1 枠と強調の約束の言い換え（決めたこと 9）
+
+DESIGN.md の「4つの約束」の2と「テーマ」の枠の段落を、役割の言葉で次のように書き直します。色の名前（ウルトラマリン）は約束から外し、既定の配色の色味は、DESIGN.md に新しく置く「配色」の節（既定の配色 `lievre` と同梱の `slate` の説明）に移します。
+
+1. 強調の色（`lv-accent`）は、押せるもの・選んでいるものだけに使う。
+2. 面に塗ってよい特別な色は、アプリの枠の `lv-frame` だけ。枠を強調の系統で塗るか、地の系統で塗るかは、配色が決める（既定の配色は Paper で強調の系統、`slate` は地の系統）。
+3. 枠の上の字・線・選択中の項目は、枠のトークン（`lv-on-frame`・`lv-frame-muted`・`lv-frame-line`・`lv-frame-selected`・`lv-on-frame-selected`）で描く。どちらの塗り方でも、枠の上の字は 4.5:1、選択中の項目とフォーカスの輪郭は 3:1 を検査する。
+4. 暗いテーマ（Ink）では、枠を中身より目立たせない。枠と地の明るさの差を検査する。
+5. 読む中身の地（メーター・カード・コード例など）は、`lv-surface` の系統（`lv-bg`・`lv-surface`・`lv-surface-raised`・`lv-surface-sunken`）だけにする。中身の地を強調の色や枠の色にしない。
+
+トークン：今ある枠のトークン（`lv-frame`・`lv-frame-hover`・`lv-frame-inset`・`lv-frame-line`・`lv-on-frame`・`lv-frame-muted`・`lv-frame-selected`・`lv-on-frame-selected`）で、どちらの塗り方も描けます。新しいトークンは要りません。地の系統で塗る `slate` も、この 8 個だけで描けて、検査を通りました。
+
+検査の組：3 は今の組（`contrast.test.tsx` の枠の組）のままです。4 のために、Ink にだけ次の 2 組を足します（2.1 節のデータに入れる）。比が上限を超えたら落とす、という向きの組です。
+
+| 組                  | 上限  | 理由                                                                                                         | 既定 Ink | slate Ink |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------ | -------: | --------: |
+| `frame` / `bg`      | ≤1.5  | 作業の地との差を小さく保つ。中身の浮いた面（`surface-raised` / `bg` は既定で 1.20）と同じくらいの差にとどめる |     1.19 |      1.21 |
+| `frame` / `surface` | ≤1.25 | 読む中身の面（カード）より目立たない                                                                         |     1.10 |      1.12 |
+
+- 上限の 1.5 と 1.25 は、既定の配色に余裕を持たせた初めの値です。配色を作ってみて窮屈なら見直します。
+- Paper には上限を置きません。Paper の枠はどちらの塗り方でも濃い面で、地との差が大きいのは塗り方の一部です（既定 8.24、`slate` 7.36）。
+- 試しに `slate` の Ink の `frame` を明るい `#3a4a5c` にすると、`frame / bg 2.09 > 1.5`・`frame / surface 1.93 > 1.25`・`frame-line / frame 1.06 < 1.2` の 3 組が落ち、`suggest` は `ink frame #3a4a5c → #1c2c3e` を出しました。
+- 5 は stylelint の `lievre/surface-tokens` が今も止めています（面のトークンを `lievre.tokens` の外で付け替えると落ちる）。部品の中で `--lv-accent` や `--lv-frame` を中身の地に使っていないかは、段 0 で lint にできるかを調べる。
 
 ## 5. 試しの配色：slate
 
@@ -314,9 +345,9 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 
 ### 検査の結果
 
-176 組（1モード 88 組 × 2）すべてを満たしました。既定の配色も同じく 176 組を満たします。表は、組ごとに、並べた地のうちいちばん低い比です（`node spikes/color-scheme/scheme.mjs table lievre spikes/color-scheme/schemes/slate.json` で出る）。
+178 組（Paper 88 組、Ink 90 組）すべてを満たしました。既定の配色も同じく 178 組を満たします。表は、組ごとに、並べた地のうちいちばん低い比です（`node spikes/color-scheme/scheme.mjs table lievre spikes/color-scheme/schemes/slate.json` で出る）。
 
-| 決まり | 文字・印 | 地 | 下限 | lievre Paper | lievre Ink | slate Paper | slate Ink |
+| 決まり | 文字・印 | 地 | 限り | lievre Paper | lievre Ink | slate Paper | slate Ink |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 文字 | `text` | `bg`・`surface`・`surface-raised`・`surface-sunken` | 4.5 | 14.39 | 13.85 | 14.24 | 13.69 |
 | 文字 | `muted` | `bg`・`surface`・`surface-raised`・`surface-sunken` | 4.5 | 6.54 | 8.29 | 6.52 | 8.19 |
@@ -353,6 +384,8 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 | 端末の選択の行 | `success` | `selected` | 4.5 | 4.62 | 6.11 | 4.66 | 5.87 |
 | 端末の選択の行 | `warning` | `selected` | 4.5 | 4.77 | 6.36 | 4.81 | 6.11 |
 | 端末の選択の行 | `danger` | `selected` | 4.5 | 4.68 | 5.27 | 4.73 | 5.06 |
+| 暗いテーマの枠 | `frame` | `bg` | ≤1.5 | — | 1.19 | — | 1.21 |
+| 暗いテーマの枠 | `frame` | `surface` | ≤1.25 | — | 1.10 | — | 1.12 |
 
 ### 計算の手順
 
@@ -368,7 +401,7 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 
 ### slate で気になったところ
 
-- `info`（`#2a4aa6`）は既定のままなので、強調（`#264f8b`）より鮮やかな青になった。状態の色を種に入れるか、配色ごとに手で決めるか（決めてほしいこと 5）。
+- `info`（`#2a4aa6`）は既定のままなので、強調（`#264f8b`）より鮮やかな青になった。状態の色を種に入れ、省いたら強調から作ると決めたので（決めたこと 5）、段 1 で作り直すと `info` は強調の色相と彩度に寄る。この節の値と画面は、決める前の作り方（状態の色は既定のまま）のもの。
 - Paper の枠の上の補助の字（`frame-muted / frame`）は 4.92 で、既定の 5.44 より下限に近い。
 - 選択の面と面の差（`selected / surface` 1.34、`selected / bg` 1.26、`selected / surface-sunken` 1.16）は、既定と同じく下限のすぐ上。明るさの型を既定から借りているので、余裕も既定と同じ。
 
@@ -376,12 +409,12 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 
 | 段 | パッケージ                | 中身                                                                                                                                                                      | 既定の見た目                                    |
 | -- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| 0  | 文書だけ                  | 4 節の言い換え。見本集の README の元（`scripts/design-system/README.md`）を先に、DESIGN.md をあとに。Storybook の「配色」を「テーマ」に                                   | 変わらない                                      |
-| 1  | `@lievre/tokens`          | `schemes/lievre.json`（`tokens.css` から書き出す）、`color-scheme.schema.json`（同じく書き出す）、`contrast-rules.json`、`scheme` の関数と `lievre-scheme`、`schemes/slate.json`。`flake.nix` の `apps.scheme` | 変わらない（`tokens.css` と `tokens.json` はそのまま） |
+| 0  | 文書だけ（先に出す）      | 4 節の言い換えと、4.1 節の枠と強調の約束。DESIGN.md に「配色」の節を足し、「`scheme` は配色、明るい・暗いは `theme`」を書く。見本集の README の元（`scripts/design-system/README.md`）を先に、DESIGN.md をあとに。Storybook とデモの「配色」（Paper / Ink）を「テーマ」に                                   | 変わらない                                      |
+| 1  | `@lievre/tokens`          | `schemes/lievre.json`（`tokens.css` から書き出す）、`color-scheme.schema.json`（同じく書き出す）、`contrast-rules.json`（暗いテーマの枠の 2 組を含む）、`scheme` の関数と `lievre-scheme`、`schemes/slate.json`。`flake.nix` の `apps.scheme` | 変わらない（`tokens.css` と `tokens.json` はそのまま） |
 | 2  | `@lievre/react`           | `contrast.test.tsx` を `contrast-rules.json` × 全部の配色に置き換え。`LievreProvider` の `scheme`。Storybook に配色の切り替え                                             | 変わらない                                      |
-| 3  | `@lievre/tui`             | `palette` に配色、`loadScheme` と XDG。`PAIRS` を `contrast-rules.json` に置き換え                                                                                        | 変わらない                                      |
+| 3  | `@lievre/tui`             | `palette` に配色、`loadScheme` と XDG、`LIEVRE_SCHEME`。`PAIRS` を `contrast-rules.json` に置き換え                                                                                        | 変わらない                                      |
 | 4  | `lievre-gpui`             | 段 0a を配色の形で作る。Rust の検査と、TypeScript と同じ見本の試験                                                                                                         | 新しく作るもの                                  |
-| 5  | アプリ（hunk-review など） | 設定の `scheme`                                                                                                                                                           | 省けば既定                                      |
+| 5  | アプリ（hunk-review など） | 設定の `[lievre] scheme`                                                                                                                                                           | 省けば既定                                      |
 
 壊さないための約束：
 
@@ -392,15 +425,34 @@ scheme = "slate"   # 配色。名前か .json のパス。省くと lievre
 - 段 1〜3 はどれも利用する側に見える足し算なので、`changes/` に断片を足す。名前を変えるもの（Storybook の「配色」の言い換えなど）は見た目の言葉だけで、API は変えない。
 - 見本集の Artifact は、段 2 のあとに配色ごとの見本を足すかを決める（今は既定だけ）。
 
-## 決めてほしいこと
+## 決めたこと
 
-1. **言葉**：Paper / Ink を「テーマ」、色の値の組を「配色」と呼び分けてよいか。Storybook とデモの「配色」（Paper / Ink）は「テーマ」に言い換える。置き場所は `~/.config/lievre/schemes/`（`themes/` にしない）。
-2. **React の props の名前**：`scheme`（推し）か `colorScheme` か `palette` か。`colorScheme` は CSS の `color-scheme`（明暗）と、`palette` は TUI の `palette()`（端末の色の段階）と紛れる。
-3. **配色の形**：全部を書いた JSON を正にし、種は道具の入力だけにする（1.2 節の D）でよいか。
-4. **足りないトークン**：既定で補って、補ったあとに検査して通れば使う（1.3 節の b）でよいか。
-5. **状態の色**：`success`・`warning`・`danger`・`info` を種に入れるか、配色ごとに手で決めるか。`slate` では `info` が強調より鮮やかになった。
-6. **経年と質感の試作**：配色を差し込んだときは、焼いた経年（`age.css`）を使わず live だけにするか、`age` を `none` にするか。経年の組の検査を配色にもかけるか。
-7. **環境変数** `LIEVRE_SCHEME`（アプリの設定より強い）を置くか。
-8. **同梱の配色**：`slate` を同梱するか（推し：見本と試験のために同梱する）。名前とタイトル（`slate`／スレート）でよいか。
-9. **枠**：DESIGN.md の「ウルトラマリンを面に使ってよいのは枠だけ」を「強調の色を面に使ってよいのは枠だけ。枠を強調で塗るか地で塗るかは配色が決める」に言い換えてよいか。
-10. **段の順**：段 0（文言）を先に出すか、段 1 と一緒にするか。
+ユーザーが決めたものです。10 個とも決まりました。
+
+- **1. 言葉**：Paper / Ink は「テーマ」、両方のテーマの色の値の組は「配色」と呼ぶ。Storybook とデモで Paper / Ink を「配色」と呼んでいる所は「テーマ」に言い換える。配色の置き場所は `schemes/`（`~/.config/lievre/schemes/`）。
+- **2. React の props の名前**：`scheme` のまま。文書で「`scheme` は配色。明るい・暗いは `theme`」と決める。アプリの設定ファイルと環境変数では、必ず lievre の名前を付けて書く（`[lievre] scheme = "slate"`、`LIEVRE_SCHEME`）。裸の `scheme` は設定に書かない（3.1・3.4 節）。
+- **3. 配色の形**：全部を書いた JSON を正本にする。種は道具の入力だけ（1.2 節の D）。
+- **4. 足りないトークン**：既定の配色の値で補ってから検査し、補った名前を知らせる（1.3 節の b）。
+- **5. 状態の色**：種に入れるが、省ける。省いたら強調の色から作る（1.4 節）。
+- **6. 経年と質感の試作**：当面は既定の配色だけで効く。ほかの配色では効かないと書く（3.1 節）。
+- **7. `LIEVRE_SCHEME`**：置く。用途は上書き（設定を書き換えずにその場で試す、配色ごとに画面を撮る）。効く順は環境変数 → アプリの設定 → 既定（3.4 節）。
+- **8. 同梱の配色**：`slate`（スレート）を同梱する。
+- **9. 枠の約束**：役割の言葉に言い換える。色の名前は約束から外す。Ink で枠の明るさの差を検査する組を足す。新しいトークンは要らない（4.1 節）。
+- **10. 段の順**：段 0（文言の言い換え）を先に出す（6 節）。
+
+### 2 を決めるときに比べた、props の名前の被り
+
+記録として残します。候補の名前が、lievre が乗っている場所（CSS・HTML・React・lievre の中・端末・GPUI と Rust・よく使われる部品集）で何を指すかを比べました。
+
+| 名前 | CSS・HTML | React | lievre の中 | ほかの部品集・道具 | 被りの重さ |
+| ---- | --------- | ----- | ----------- | ------------------ | ---------- |
+| `scheme` | 単独の語は無い。ただし `color-scheme` プロパティ・`prefers-color-scheme`・`<meta name="color-scheme">` が「明暗」の意味で、`scheme` と縮めると明暗と読まれうる。URL の scheme（`https:`）も Web のコードではよく出る | 無い | 無い | VS Code・ターミナルの「color scheme」は配色の意味で合う。macOS などの「外観」は明暗 | 中：語としては空いているが、CSS の明暗と結び付けて読まれうる |
+| `colorScheme` | `color-scheme` そのもの（明暗） | `style={{ colorScheme: 'dark' }}`（`CSSProperties`）で明暗 | 無い | Chakra UI の `colorScheme` は強調の色の組（配色に近い）。明暗とどちらの意味かが部品集ごとに違う | 重い：同じ綴りが React の中で明暗を指す |
+| `palette` | 無い | 無い | `@lievre/tui` の `palette(level, theme)` と型 `Palette`（端末の色の段階に落とした色の組） | MUI の `theme.palette` は色の組全体（配色に近い） | 中：意味は合うが、lievre の TUI の中で別のものを指す |
+| `colors` | 無い | 無い | 無い | Tailwind の `theme.colors` は色の名前と値の表。複数形で、値の表と読まれやすい | 軽い：ただし「選んだ1つの配色の名前」を渡す props としては曖昧 |
+| `tone` | 無い | 無い | Dialog・Text・Popover の props `tone`（`'danger'`・`'muted'` など、部品の調子） | — | 重い：lievre の中で既に別の意味 |
+| `colorway` | 無い | 無い | 無い | 服や靴の「同じ形の色違い」の語。部品集では見かけない | 軽い：被りは無いが、なじみが薄い |
+
+- `theme` は Paper / Ink に使っているので候補から外した。
+- 被りが軽いのは `colorway` と `colors`。`scheme` は lievre と React の中では空いているが、CSS の `color-scheme` と縮めた形で読まれうる。`colorScheme` と `tone` は同じ綴りが別の意味で既にあるので外すのがよい。
+- `scheme` に決めたので、設定（`[lievre] scheme`）・属性（`data-scheme`）・道具（`lievre-scheme`）・置き場所（`schemes/`）・環境変数（`LIEVRE_SCHEME`）が同じ語でそろう。CSS の明暗と読まれる心配は、説明に「明るい・暗いは `theme`」と書くことと、設定や環境変数では必ず lievre の名前を付けることで避ける。

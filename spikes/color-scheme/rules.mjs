@@ -5,9 +5,13 @@
 const SURFACES = ['bg', 'surface', 'surface-raised', 'surface-sunken'];
 const TONES = ['success', 'warning', 'danger', 'info'];
 
-/** @type {{ fg: string, bg: string, min: number, rule: string, above?: boolean }[]} */
+/**
+ * min: the ratio must reach it (above: must exceed it). max: the ratio must not exceed it, for pairs
+ * that must stay close. modes: only in those modes.
+ * @type {{ fg: string, bg: string, min?: number, max?: number, rule: string, above?: boolean, modes?: string[] }[]} */
 export const RULES = [];
 const add = (fg, bg, min, rule, above = false) => RULES.push({ fg, bg, min, rule, above });
+const near = (fg, bg, max, rule, modes) => RULES.push({ fg, bg, max, rule, modes });
 
 for (const f of ['text', 'muted', 'subtle']) for (const b of SURFACES) add(f, b, 4.5, '文字');
 for (const t of TONES) add(t, `${t}-soft`, 4.5, '状態の文字');
@@ -38,3 +42,7 @@ add('frame-line', 'frame', 1.2, '枠の線', true);
 // TUI only: the accent is lettered straight on the card, and status words sit on the selected row.
 add('accent', 'surface', 4.5, '端末の強調の文字');
 for (const t of ['success', 'warning', 'danger']) add(t, 'selected', 4.5, '端末の選択の行');
+// The frame never outshines the content in the dark theme: it stays near the ground's lightness,
+// as close to it as a raised panel. Paper may print it solid (accent or ground family alike).
+near('frame', 'bg', 1.5, '暗いテーマの枠', ['ink']);
+near('frame', 'surface', 1.25, '暗いテーマの枠', ['ink']);

@@ -53,8 +53,10 @@ export function check(scheme) {
   const results = [];
   for (const mode of MODES)
     for (const r of RULES) {
+      if (r.modes && !r.modes.includes(mode)) continue;
       const value = ratio(resolve(scheme[mode], r.fg), resolve(scheme[mode], r.bg));
-      results.push({ mode, ...r, value, ok: r.above ? value > r.min : value >= r.min });
+      const ok = r.max !== undefined ? value <= r.max : r.above ? value > r.min : value >= r.min;
+      results.push({ mode, ...r, value, ok });
     }
   return { shape, results };
 }
@@ -68,7 +70,9 @@ const FIXED = new Set(['on-accent', 'on-frame', 'frame-selected', 'on-danger', '
 export function suggest(scheme, rounds = 400) {
   const next = structuredClone(scheme);
   for (let i = 0; i < rounds; i++) {
-    const bad = check(next).results.find((r) => !r.ok);
+    // Pairs that must stay close go first: moving them changes what the others are measured on.
+    const failing = check(next).results.filter((r) => !r.ok);
+    const bad = failing.find((r) => r.max !== undefined) ?? failing[0];
     if (!bad) break;
     const set = next[bad.mode];
     // An alias moves the token it points at (focus moves the accent).
@@ -77,7 +81,8 @@ export function suggest(scheme, rounds = 400) {
     const key = FIXED.has(fg) ? bg : fg;
     const other = key === fg ? bg : fg;
     const [L, C, H] = toOklch(resolve(set, key));
-    const away = L >= toOklch(resolve(set, other))[0] ? 0.005 : -0.005;
+    // Away from the other side for a minimum, toward it for a maximum.
+    const away = (L >= toOklch(resolve(set, other))[0] ? 0.005 : -0.005) * (bad.max === undefined ? 1 : -1);
     if (L + away < 0 || L + away > 1) return { next, stuck: bad };
     set[key] = fromOklch(L + away, C, H);
   }
@@ -123,17 +128,19 @@ function table(schemes) {
   const rows = new Map();
   schemes.forEach((s, i) => {
     for (const r of check(s).results) {
-      const key = `${r.rule}|${r.fg}|${r.min}`;
-      const row = rows.get(key) ?? { r, bgs: new Set(), v: [] };
+      const limit = r.max !== undefined ? `≤${r.max}` : `${r.above ? '>' : ''}${r.min}`;
+      const key = `${r.rule}|${r.fg}|${limit}`;
+      const row = rows.get(key) ?? { r, limit, bgs: new Set(), v: [] };
       row.bgs.add(r.bg);
       const at = i * 2 + MODES.indexOf(r.mode);
-      row.v[at] = Math.min(row.v[at] ?? Infinity, r.value);
+      // The worst case: the lowest ratio for a minimum, the highest for a maximum.
+      row.v[at] = r.max !== undefined ? Math.max(row.v[at] ?? 0, r.value) : Math.min(row.v[at] ?? Infinity, r.value);
       rows.set(key, row);
     }
   });
-  const lines = [`| 決まり | 文字・印 | 地 | 下限 | ${cols.join(' | ')} |`, `| --- | --- | --- | ---: | ${cols.map(() => '---:').join(' | ')} |`];
-  for (const { r, bgs, v } of rows.values())
-    lines.push(`| ${r.rule} | \`${r.fg}\` | ${[...bgs].map((b) => `\`${b}\``).join('・')} | ${r.above ? '>' : ''}${r.min} | ${v.map((x) => x.toFixed(2)).join(' | ')} |`);
+  const lines = [`| 決まり | 文字・印 | 地 | 限り | ${cols.join(' | ')} |`, `| --- | --- | --- | ---: | ${cols.map(() => '---:').join(' | ')} |`];
+  for (const { r, limit, bgs, v } of rows.values())
+    lines.push(`| ${r.rule} | \`${r.fg}\` | ${[...bgs].map((b) => `\`${b}\``).join('・')} | ${limit} | ${cols.map((_, i) => (v[i] === undefined ? '—' : v[i].toFixed(2))).join(' | ')} |`);
   return lines.join('\n');
 }
 
@@ -160,7 +167,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         failed = true;
         console.log(`${name} ✗ ${shape.length ? '形' : `${bad.length}/${results.length}`}`);
         for (const s of shape) console.log(`  ${s}`);
-        for (const r of bad) console.log(`  ${r.mode} ${r.fg} / ${r.bg} ${r.value.toFixed(2)} < ${r.min}（${r.rule}）`);
+        for (const r of bad) console.log(`  ${r.mode} ${r.fg} / ${r.bg} ${r.value.toFixed(2)} ${r.max !== undefined ? `> ${r.max}` : `< ${r.min}`}（${r.rule}）`);
       } else console.log(`${name} ✓ ${results.length}`);
     }
     process.exit(failed ? 1 : 0);
