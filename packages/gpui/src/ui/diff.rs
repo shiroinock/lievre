@@ -18,7 +18,7 @@ use crate::tokens::{Palette, radius, space, text, weight};
 /// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
 pub const ROW: f32 = 24.0;
 /// The hunk gutter: wide enough for a 24×24 target (WCAG 2.5.8).
-const GUTTER: f32 = 24.0;
+pub const GUTTER: f32 = 24.0;
 const NUMBER: f32 = 4.0 * 7.2 + 12.0;
 const SIGN: f32 = 2.0 * 7.2;
 

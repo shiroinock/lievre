@@ -77,3 +77,50 @@ jobs:
 
       - name: pnpm pack の中身
         run: pnpm --filter @lievre/react run check:pack
+
+  # lievre-gpui (packages/gpui) on Linux: `nix build .#checks.<system>.gpui` also runs
+  # `cargo test --workspace` (packages/gpui/package.nix). macOS is built by hand on the developer's
+  # machine. The job reports on every PR so it can be a required check, but a PR that touches none
+  # of the inputs skips the build: gpui is compiled from scratch, the runner's store starts empty.
+  gpui:
+    name: gpui（${{ matrix.system }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR's merge commit and its first parent (the base), to see what the PR changes.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: 変わったファイルを調べる
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD |
+            grep -qE '^(packages/gpui/|flake\.(nix|lock)$|\.github/workflows/ci\.yml$)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "packages/gpui・flake・このワークフローに変更がないので、作らない。"
+          fi
+
+      - if: steps.changed.outputs.build == 'true'
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+
+      - name: lievre-gpui を作って試験する
+        if: steps.changed.outputs.build == 'true'
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: nix build --print-build-logs ".#checks.$SYSTEM.gpui"
