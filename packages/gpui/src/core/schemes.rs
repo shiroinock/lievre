@@ -3,7 +3,7 @@
 //! A file is read the way @lievre/tokens/scheme's `readScheme` reads it, with the same lines:
 //! shape errors refuse it; colors left out are filled from the default and named in a warning;
 //! names lievre does not know are ignored with a warning. Then the contrast rules
-//! (contrast-rules.json, and the pairs of lievre-gpui's proposed tokens) must all pass. A scheme
+//! (contrast-rules.json) must all pass. A scheme
 //! that is refused is not used: the app keeps the default and prints one line to stderr, and
 //! nothing stops.
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::core::color::Color;
-use crate::core::rules::{self, PROPOSED_RULES};
+use crate::core::rules;
 use crate::core::theme;
 use crate::tokens::{self, COLOR_NAMES, DEFAULT_VALUES, PROPOSED_NAMES, Scheme};
 
@@ -259,17 +259,9 @@ pub fn read_value(json: &Value) -> Result<Read, Vec<String>> {
     Ok(Read { scheme, warnings })
 }
 
-/// The failed pairs of a scheme that has the right shape: contrast-rules.json, then the pairs
-/// of the proposed tokens.
+/// The failed pairs of a scheme that has the right shape (contrast-rules.json).
 pub fn contrast_failures(scheme: &Scheme) -> Vec<String> {
-    let mut out = rules::failures(scheme);
-    out.extend(
-        rules::measure_with(scheme, PROPOSED_RULES)
-            .iter()
-            .filter(|m| !m.pass())
-            .map(rules::Measured::line),
-    );
-    out
+    rules::failures(scheme)
 }
 
 /// Reads and checks a scheme file's text. `Err` holds the reasons it is not used.

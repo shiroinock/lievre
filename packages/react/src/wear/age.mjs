@@ -39,6 +39,8 @@ export const FADE_GROUPS = {
       'danger-soft',
       'info-soft',
       'skeleton',
+      'diff-add-emphasis',
+      'diff-del-emphasis',
     ],
   },
   frame: {
@@ -85,9 +87,13 @@ export const FADE_GROUPS = {
 export const FADED = Object.values(FADE_GROUPS).flatMap((g) => g.names);
 /** The code colors and the rows a code line sits on (hunk-review#1 T4). */
 const CODE_GROUNDS = ['surface-raised', 'success-soft', 'danger-soft', 'selected'];
-const CODE_GROUNDS_OF = Object.fromEntries(
-  [...FADE_GROUPS.code.names, 'code-variable', 'code-punctuation'].map((n) => [n, CODE_GROUNDS]),
-);
+const CODE_INKS = [...FADE_GROUPS.code.names, 'code-variable', 'code-punctuation'];
+const CODE_GROUNDS_OF = Object.fromEntries(CODE_INKS.map((n) => [n, CODE_GROUNDS]));
+/**
+ * The diff's word emphasis (hunk-review#1 T1). No part of this package draws on it, so it does not
+ * limit the theme's fade; `liftDiffGrounds` keeps the code on it readable instead.
+ */
+const DIFF_GROUNDS = ['diff-add-emphasis', 'diff-del-emphasis'];
 /** Inks a state mark keeps fresh. */
 export const STATE_INKS = FADE_GROUPS.inks.names;
 /**
@@ -202,8 +208,26 @@ function failures(config, tokens, theme, aged) {
 }
 
 /**
+ * Moves each faded diff ground toward the ground code sits on (surface-raised), a hundredth at a
+ * time, until every code color exceeds 4.5:1 on it.
+ */
+function liftDiffGrounds(set) {
+  const inks = CODE_INKS.filter((name) => set[name]).map((name) => resolve(set, name));
+  for (const name of DIFF_GROUNDS.filter((n) => set[n])) {
+    const faded = resolve(set, name);
+    const paper = resolve(set, 'surface-raised');
+    let ground = faded;
+    for (let step = 1; step <= 100 && inks.some((ink) => ratio(ink, ground) <= 4.5); step++)
+      ground = mix(faded, paper, step / 100);
+    set[name] = { $value: ground };
+  }
+  return set;
+}
+
+/**
  * A theme's tokens at a level: one amount for every faded token (config.age.fade at most, and the
  * largest 0.05 step below it at which every pairing still holds), with each token fresh and aged.
+ * The diff's word emphasis is then moved further, by `liftDiffGrounds`.
  */
 export function agedTokens(config, tokens, theme, level) {
   const set = themeTokens(tokens, theme);
@@ -214,7 +238,7 @@ export function agedTokens(config, tokens, theme, level) {
       amount = step / 20;
       break;
     }
-  const aged = fadedSet(set, amount);
+  const aged = liftDiffGrounds(fadedSet(set, amount));
   const colours = Object.fromEntries(
     FADED.filter((name) => set[name]).map((name) => [
       name,

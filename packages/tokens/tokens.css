@@ -43,8 +43,8 @@
     --lv-overlay: #0b0d2666;
     --lv-focus: var(--lv-accent);
 
-    /* Code colors (syntax highlighting, one per tree-sitter capture). Each reaches 4.5:1 on
-       surface-raised, success-soft, danger-soft and selected, and on the diff's word emphasis. */
+    /* Code colors (syntax highlighting, one per tree-sitter capture). Each exceeds 4.5:1 on
+       surface-raised, success-soft, danger-soft and selected, and on the word emphasis below. */
     --lv-code-keyword: #8b2bab;
     --lv-code-string: #1d6642;
     --lv-code-number: #8d4614;
@@ -54,6 +54,11 @@
     --lv-code-constant: #a22865;
     --lv-code-variable: var(--lv-text);
     --lv-code-punctuation: var(--lv-muted);
+
+    /* The diff's word emphasis: the ground of the changed words in an added or deleted line.
+       text and every code color exceed 4.5:1 on both. */
+    --lv-diff-add-emphasis: #b9e4d6;
+    --lv-diff-del-emphasis: #f6c8c1;
 
     /* Type */
     /* Lievre Sans and Lievre Term JP come from @lievre/fonts (@lievre/react/fonts.css): Plex Sans JP
@@ -156,6 +161,9 @@
     --lv-code-function: #9dbfee;
     --lv-code-type: #39cfdc;
     --lv-code-constant: #eaaaca;
+
+    --lv-diff-add-emphasis: #1d5446;
+    --lv-diff-del-emphasis: #6a302a;
   }
 
   /* Density changes control height and padding, never the size of reading text. */

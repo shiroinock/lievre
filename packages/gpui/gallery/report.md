@@ -51,7 +51,7 @@ GPUI は行の箱の上下に (行の高さ − ascent − descent) / 2 を置�
 
 ## コントラスト
 
-`packages/tokens/contrast-rules.json` の組（と `src/core/rules.rs` の案のトークンの組）を、配色とテーマごとに測った（WCAG 2.x）。太字は下限に届かないもの。
+`packages/tokens/contrast-rules.json` の組を、配色とテーマごとに測った（WCAG 2.x）。太字は下限に届かないもの。
 
 | 前 | 地 | 限り | 何 | lievre paper | lievre ink | slate paper | slate ink |
 |---|---|--:|---|--:|--:|--:|--:|
@@ -151,5 +151,59 @@ GPUI は行の箱の上下に (行の高さ − ascent − descent) / 2 を置�
 | `danger` | `selected` | 4.5 | 端末の選択の行 | 4.68 | 5.27 | 4.73 | 5.06 |
 | `frame` | `bg` | ≤1.5 | 暗いテーマの枠 | — | 1.19 | — | 1.21 |
 | `frame` | `surface` | ≤1.25 | 暗いテーマの枠 | — | 1.10 | — | 1.12 |
-| `text` | `diff-add-emphasis` | 4.5 | 足した語（案） | 12.46 | 7.57 | 12.27 | 7.61 |
-| `text` | `diff-del-emphasis` | 4.5 | 消した語（案） | 11.49 | 8.81 | 11.31 | 8.86 |
+| `code-keyword` | `surface-raised` | >4.5 | コードの色分け | 6.93 | 8.44 | 6.93 | 8.29 |
+| `code-keyword` | `success-soft` | >4.5 | コードの色分け | 5.89 | 7.06 | 5.89 | 7.06 |
+| `code-keyword` | `danger-soft` | >4.5 | コードの色分け | 5.74 | 7.42 | 5.74 | 7.42 |
+| `code-keyword` | `selected` | >4.5 | コードの色分け | 4.96 | 5.54 | 5.01 | 5.32 |
+| `code-string` | `surface-raised` | >4.5 | コードの色分け | 6.93 | 8.43 | 6.93 | 8.28 |
+| `code-string` | `success-soft` | >4.5 | コードの色分け | 5.89 | 7.05 | 5.89 | 7.05 |
+| `code-string` | `danger-soft` | >4.5 | コードの色分け | 5.74 | 7.41 | 5.74 | 7.41 |
+| `code-string` | `selected` | >4.5 | コードの色分け | 4.96 | 5.53 | 5.01 | 5.32 |
+| `code-number` | `surface-raised` | >4.5 | コードの色分け | 6.96 | 8.46 | 6.96 | 8.32 |
+| `code-number` | `success-soft` | >4.5 | コードの色分け | 5.92 | 7.08 | 5.92 | 7.08 |
+| `code-number` | `danger-soft` | >4.5 | コードの色分け | 5.77 | 7.44 | 5.77 | 7.44 |
+| `code-number` | `selected` | >4.5 | コードの色分け | 4.98 | 5.56 | 5.03 | 5.34 |
+| `code-comment` | `surface-raised` | >4.5 | コードの色分け | 6.93 | 8.43 | 6.93 | 8.29 |
+| `code-comment` | `success-soft` | >4.5 | コードの色分け | 5.89 | 7.05 | 5.89 | 7.05 |
+| `code-comment` | `danger-soft` | >4.5 | コードの色分け | 5.74 | 7.41 | 5.74 | 7.41 |
+| `code-comment` | `selected` | >4.5 | コードの色分け | 4.96 | 5.53 | 5.01 | 5.32 |
+| `code-function` | `surface-raised` | >4.5 | コードの色分け | 6.93 | 8.45 | 6.93 | 8.31 |
+| `code-function` | `success-soft` | >4.5 | コードの色分け | 5.89 | 7.07 | 5.89 | 7.07 |
+| `code-function` | `danger-soft` | >4.5 | コードの色分け | 5.74 | 7.43 | 5.74 | 7.43 |
+| `code-function` | `selected` | >4.5 | コードの色分け | 4.96 | 5.55 | 5.01 | 5.33 |
+| `code-type` | `surface-raised` | >4.5 | コードの色分け | 6.94 | 8.46 | 6.94 | 8.32 |
+| `code-type` | `success-soft` | >4.5 | コードの色分け | 5.90 | 7.08 | 5.90 | 7.08 |
+| `code-type` | `danger-soft` | >4.5 | コードの色分け | 5.76 | 7.44 | 5.76 | 7.44 |
+| `code-type` | `selected` | >4.5 | コードの色分け | 4.97 | 5.55 | 5.02 | 5.34 |
+| `code-constant` | `surface-raised` | >4.5 | コードの色分け | 6.94 | 8.44 | 6.94 | 8.29 |
+| `code-constant` | `success-soft` | >4.5 | コードの色分け | 5.90 | 7.06 | 5.90 | 7.06 |
+| `code-constant` | `danger-soft` | >4.5 | コードの色分け | 5.75 | 7.42 | 5.75 | 7.42 |
+| `code-constant` | `selected` | >4.5 | コードの色分け | 4.97 | 5.54 | 5.01 | 5.32 |
+| `code-variable` | `surface-raised` | >4.5 | コードの色分け | 17.29 | 13.85 | 17.03 | 13.69 |
+| `code-variable` | `success-soft` | >4.5 | コードの色分け | 14.70 | 11.59 | 14.48 | 11.65 |
+| `code-variable` | `danger-soft` | >4.5 | コードの色分け | 14.33 | 12.18 | 14.11 | 12.24 |
+| `code-variable` | `selected` | >4.5 | コードの色分け | 12.39 | 9.10 | 12.31 | 8.79 |
+| `code-punctuation` | `surface-raised` | >4.5 | コードの色分け | 7.86 | 8.29 | 7.80 | 8.19 |
+| `code-punctuation` | `success-soft` | >4.5 | コードの色分け | 6.68 | 6.94 | 6.63 | 6.97 |
+| `code-punctuation` | `danger-soft` | >4.5 | コードの色分け | 6.51 | 7.29 | 6.47 | 7.32 |
+| `code-punctuation` | `selected` | >4.5 | コードの色分け | 5.63 | 5.45 | 5.64 | 5.25 |
+| `text` | `diff-add-emphasis` | >4.5 | 差分の語の強調の文字 | 12.46 | 7.57 | 12.27 | 7.61 |
+| `text` | `diff-del-emphasis` | >4.5 | 差分の語の強調の文字 | 11.49 | 8.81 | 11.31 | 8.86 |
+| `code-keyword` | `diff-add-emphasis` | >4.5 | コードの色分け | 4.99 | 4.61 | 4.99 | 4.61 |
+| `code-keyword` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.60 | 5.37 | 4.60 | 5.37 |
+| `code-string` | `diff-add-emphasis` | >4.5 | コードの色分け | 4.99 | 4.60 | 4.99 | 4.60 |
+| `code-string` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.60 | 5.36 | 4.60 | 5.36 |
+| `code-number` | `diff-add-emphasis` | >4.5 | コードの色分け | 5.01 | 4.62 | 5.01 | 4.62 |
+| `code-number` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.62 | 5.38 | 4.62 | 5.38 |
+| `code-comment` | `diff-add-emphasis` | >4.5 | コードの色分け | 4.99 | 4.60 | 4.99 | 4.60 |
+| `code-comment` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.60 | 5.36 | 4.60 | 5.36 |
+| `code-function` | `diff-add-emphasis` | >4.5 | コードの色分け | 4.99 | 4.62 | 4.99 | 4.62 |
+| `code-function` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.60 | 5.37 | 4.60 | 5.37 |
+| `code-type` | `diff-add-emphasis` | >4.5 | コードの色分け | 5.00 | 4.62 | 5.00 | 4.62 |
+| `code-type` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.61 | 5.38 | 4.61 | 5.38 |
+| `code-constant` | `diff-add-emphasis` | >4.5 | コードの色分け | 5.00 | 4.61 | 5.00 | 4.61 |
+| `code-constant` | `diff-del-emphasis` | >4.5 | コードの色分け | 4.61 | 5.37 | 4.61 | 5.37 |
+| `code-variable` | `diff-add-emphasis` | >4.5 | コードの色分け | 12.46 | 7.57 | 12.27 | 7.61 |
+| `code-variable` | `diff-del-emphasis` | >4.5 | コードの色分け | 11.49 | 8.81 | 11.31 | 8.86 |
+| `code-punctuation` | `diff-add-emphasis` | >4.5 | コードの色分け | 5.66 | 4.53 | 5.62 | 4.55 |
+| `code-punctuation` | `diff-del-emphasis` | >4.5 | コードの色分け | 5.22 | 5.27 | 5.18 | 5.29 |

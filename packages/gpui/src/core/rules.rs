@@ -1,8 +1,6 @@
 //! Contrast rules. The pairs every scheme must pass come from @lievre/tokens'
 //! contrast-rules.json (docs/color-scheme.md 2.1), written into `tokens::RULES` by
-//! `pnpm run tokens`; the React tests and @lievre/tokens/scheme read the same file. Only the pairs
-//! of lievre-gpui's proposed tokens (proposed/tokens.json) are kept here, until those tokens move
-//! into tokens.css (3.3).
+//! `pnpm run tokens`; the React tests and @lievre/tokens/scheme read the same file.
 use crate::core::color::contrast;
 use crate::core::theme::Mode;
 use crate::tokens::{Palette, RULES, Scheme};
@@ -27,24 +25,6 @@ pub struct Rule {
     /// The themes the rule applies in.
     pub modes: &'static [Mode],
 }
-
-/// The pairs of the proposed tokens, both themes.
-pub const PROPOSED_RULES: &[Rule] = &[
-    Rule {
-        fg: "text",
-        bg: "diff-add-emphasis",
-        limit: Limit::Min(4.5),
-        rule: "足した語（案）",
-        modes: &[Mode::Paper, Mode::Ink],
-    },
-    Rule {
-        fg: "text",
-        bg: "diff-del-emphasis",
-        limit: Limit::Min(4.5),
-        rule: "消した語（案）",
-        modes: &[Mode::Paper, Mode::Ink],
-    },
-];
 
 pub struct Measured {
     pub rule: &'static Rule,
@@ -122,18 +102,16 @@ pub fn failures(scheme: &Scheme) -> Vec<String> {
         .collect()
 }
 
-/// A Markdown table of every rule (shared, then proposed) for every scheme and theme. A cell is
-/// empty where the rule does not apply in that theme.
+/// A Markdown table of every rule for every scheme and theme. A cell is empty where the rule
+/// does not apply in that theme.
 pub fn report(schemes: &[Scheme]) -> String {
-    let rules: Vec<&'static Rule> = RULES.iter().chain(PROPOSED_RULES).collect();
     let mut out = String::from("| 前 | 地 | 限り | 何 |");
     let mut columns = Vec::new();
     for scheme in schemes {
         for mode in [Mode::Paper, Mode::Ink] {
             out.push_str(&format!(" {} {} |", scheme.name, mode.name()));
-            let measured: Vec<Measured> = measure_with(scheme, RULES)
+            let measured: Vec<Measured> = measure(scheme)
                 .into_iter()
-                .chain(measure_with(scheme, PROPOSED_RULES))
                 .filter(|m| m.mode == mode)
                 .collect();
             columns.push(measured);
@@ -141,7 +119,7 @@ pub fn report(schemes: &[Scheme]) -> String {
     }
     out.push_str("\n|---|---|--:|---|");
     out.push_str(&"--:|".repeat(columns.len()));
-    for rule in rules {
+    for rule in RULES {
         let limit = match rule.limit {
             Limit::Min(v) => format!("{v}"),
             Limit::Above(v) => format!(">{v}"),
@@ -173,11 +151,9 @@ mod tests {
     fn every_scheme_passes_in_both_themes() {
         let mut failures = Vec::new();
         for scheme in SCHEMES {
-            for rules in [RULES, PROPOSED_RULES] {
-                for m in measure_with(scheme, rules) {
-                    if !m.pass() {
-                        failures.push(format!("{} {}（{}）", scheme.name, m.line(), m.rule.rule));
-                    }
+            for m in measure(scheme) {
+                if !m.pass() {
+                    failures.push(format!("{} {}（{}）", scheme.name, m.line(), m.rule.rule));
                 }
             }
         }
