@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   review:
-    uses: shiroinock/workflows/.github/workflows/claude-review.yml@a266cbb6e16fb11f8e5a3ab67b05c4006a4b4c0f
+    uses: shiroinock/workflows/.github/workflows/claude-review.yml@668b2ec9ab3e7ef108571b0c88993c743eae3f24
     # The most any of its jobs needs; each job narrows it to its own.
     permissions:
       contents: write

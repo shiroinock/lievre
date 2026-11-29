@@ -1,0 +1,411 @@
+//! The full-file diff model behind both views. Every line of both files is kept: hunks (-U3)
+//! are the unit of the "viewed" mark, never a unit of what is shown.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Context,
+    Del,
+    Add,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub kind: Kind,
+    /// 1-based line in base (Context and Del).
+    pub old: Option<u32>,
+    /// 1-based line in head (Context and Add).
+    pub new: Option<u32>,
+    pub text: String,
+    /// The hunk whose changed lines this row is part of.
+    pub hunk: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hunk {
+    /// First and one-past-last row of the changed lines (the gutter band).
+    pub rows: std::ops::Range<usize>,
+    /// `-U3` ranges as in `@@ -a,b +c,d @@`.
+    pub old_start: u32,
+    pub old_len: u32,
+    pub new_start: u32,
+    pub new_len: u32,
+}
+
+impl Hunk {
+    pub fn header(&self) -> String {
+        format!(
+            "@@ -{},{} +{},{} @@",
+            self.old_start, self.old_len, self.new_start, self.new_len
+        )
+    }
+
+    /// The accessible name of the gutter checkbox: the changed lines, not the -U3 context.
+    pub fn label(&self, rows: &[Row]) -> String {
+        let changed = &rows[self.rows.clone()];
+        let range = |lines: Vec<u32>| match (lines.first(), lines.last()) {
+            (Some(a), Some(b)) if a == b => format!("{a} 行"),
+            (Some(a), Some(b)) => format!("{a}〜{b} 行"),
+            _ => "なし".to_string(),
+        };
+        let old = range(
+            changed
+                .iter()
+                .filter(|r| r.kind == Kind::Del)
+                .filter_map(|r| r.old)
+                .collect(),
+        );
+        let new = range(
+            changed
+                .iter()
+                .filter(|r| r.kind == Kind::Add)
+                .filter_map(|r| r.new)
+                .collect(),
+        );
+        format!("見た: {old} → {new}")
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FileDiff {
+    pub rows: Vec<Row>,
+    pub hunks: Vec<Hunk>,
+}
+
+/// Line diff by longest common subsequence. Fine for the spike's samples; hunk-review takes
+/// git's hunks instead.
+pub fn diff(base: &str, head: &str, context: usize) -> FileDiff {
+    let a: Vec<&str> = base.lines().collect();
+    let b: Vec<&str> = head.lines().collect();
+    let (n, m) = (a.len(), b.len());
+    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if a[i] == b[j] {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let mut rows = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] {
+            rows.push(Row {
+                kind: Kind::Context,
+                old: Some(i as u32 + 1),
+                new: Some(j as u32 + 1),
+                text: a[i].into(),
+                hunk: None,
+            });
+            i += 1;
+            j += 1;
+        } else if i < n && (j == m || lcs[i + 1][j] >= lcs[i][j + 1]) {
+            rows.push(Row {
+                kind: Kind::Del,
+                old: Some(i as u32 + 1),
+                new: None,
+                text: a[i].into(),
+                hunk: None,
+            });
+            i += 1;
+        } else {
+            rows.push(Row {
+                kind: Kind::Add,
+                old: None,
+                new: Some(j as u32 + 1),
+                text: b[j].into(),
+                hunk: None,
+            });
+            j += 1;
+        }
+    }
+    // Deleted lines first, then added ones, inside each run of changes (as git shows them).
+    let mut k = 0;
+    while k < rows.len() {
+        if rows[k].kind == Kind::Context {
+            k += 1;
+            continue;
+        }
+        let end = rows[k..]
+            .iter()
+            .position(|r| r.kind == Kind::Context)
+            .map_or(rows.len(), |p| k + p);
+        rows[k..end].sort_by_key(|r| r.kind == Kind::Add);
+        k = end;
+    }
+    // Group changes whose -U3 context would touch into one hunk.
+    let mut hunks: Vec<Hunk> = Vec::new();
+    let mut k = 0;
+    while k < rows.len() {
+        if rows[k].kind == Kind::Context {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        let mut end = k;
+        while end < rows.len() {
+            if rows[end].kind != Kind::Context {
+                end += 1;
+                continue;
+            }
+            let gap = rows[end..]
+                .iter()
+                .take_while(|r| r.kind == Kind::Context)
+                .count();
+            if end + gap < rows.len() && gap <= 2 * context {
+                end += gap;
+            } else {
+                break;
+            }
+        }
+        let lo = start.saturating_sub(context);
+        let hi = (end + context).min(rows.len());
+        let span = &rows[lo..hi];
+        let old: Vec<u32> = span.iter().filter_map(|r| r.old).collect();
+        let new: Vec<u32> = span.iter().filter_map(|r| r.new).collect();
+        let index = hunks.len();
+        for row in &mut rows[start..end] {
+            row.hunk = Some(index);
+        }
+        hunks.push(Hunk {
+            rows: start..end,
+            old_start: old.first().copied().unwrap_or(0),
+            old_len: old.len() as u32,
+            new_start: new.first().copied().unwrap_or(0),
+            new_len: new.len() as u32,
+        });
+        k = end;
+    }
+    FileDiff { rows, hunks }
+}
+
+/// One side of a split row. `None` is a filler: no line on this side.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SplitRow {
+    pub left: Option<usize>,
+    pub right: Option<usize>,
+    pub hunk: Option<usize>,
+}
+
+/// Left base, right head. Context rows sit side by side; inside a run of changes the deleted
+/// and added lines are paired top to bottom and the shorter side is padded with fillers.
+pub fn split(diff: &FileDiff) -> (Vec<SplitRow>, Vec<std::ops::Range<usize>>) {
+    let rows = &diff.rows;
+    let mut out = Vec::new();
+    let mut hunk_rows: Vec<Option<std::ops::Range<usize>>> = vec![None; diff.hunks.len()];
+    let mut k = 0;
+    while k < rows.len() {
+        if rows[k].kind == Kind::Context {
+            out.push(SplitRow {
+                left: Some(k),
+                right: Some(k),
+                hunk: rows[k].hunk,
+            });
+            k += 1;
+            continue;
+        }
+        let end = rows[k..]
+            .iter()
+            .position(|r| r.kind == Kind::Context)
+            .map_or(rows.len(), |p| k + p);
+        let dels: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Del).collect();
+        let adds: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Add).collect();
+        for t in 0..dels.len().max(adds.len()) {
+            out.push(SplitRow {
+                left: dels.get(t).copied(),
+                right: adds.get(t).copied(),
+                hunk: rows[k].hunk,
+            });
+        }
+        k = end;
+    }
+    // A hunk's band runs from its first to its last changed split row (context between two
+    // runs of the same hunk is inside the band, as in the unified view).
+    for (i, row) in out.iter().enumerate() {
+        let changed = row.left.is_some_and(|l| rows[l].kind != Kind::Context)
+            || row.right.is_some_and(|r| rows[r].kind != Kind::Context);
+        if let (Some(h), true) = (row.hunk, changed) {
+            let range = hunk_rows[h].get_or_insert(i..i + 1);
+            range.end = i + 1;
+        }
+    }
+    // Context rows between two runs of one hunk belong to it too.
+    for (h, range) in hunk_rows.iter().enumerate() {
+        if let Some(range) = range {
+            for row in &mut out[range.clone()] {
+                row.hunk = Some(h);
+            }
+        }
+    }
+    (
+        out,
+        hunk_rows.into_iter().map(|r| r.unwrap_or(0..0)).collect(),
+    )
+}
+
+/// Start and end of the differing middle of two lines (common prefix and suffix removed), in
+/// bytes, for the word-level emphasis.
+pub fn changed_span(old: &str, new: &str) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+    let prefix = old
+        .char_indices()
+        .zip(new.chars())
+        .take_while(|((_, a), b)| a == b)
+        .last()
+        .map_or(0, |((i, c), _)| i + c.len_utf8());
+    let old_rest = &old[prefix..];
+    let new_rest = &new[prefix..];
+    let suffix: usize = old_rest
+        .chars()
+        .rev()
+        .zip(new_rest.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    (
+        prefix..old.len() - suffix.min(old_rest.len()),
+        prefix..new.len() - suffix.min(new_rest.len()),
+    )
+}
+
+/// The changed middles of two lines, when at least half of the longer line stays the same.
+fn similar_span(old: &str, new: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let (x, y) = changed_span(old, new);
+    let kept = old.len() - x.len();
+    (kept * 2 >= old.len().max(new.len())).then_some((x, y))
+}
+
+/// Word-level emphasis for the split view, where rows are paired by position: only the two
+/// lines that sit side by side are compared, so a highlight never points at another row.
+pub fn split_emphasis(diff: &FileDiff, split: &[SplitRow]) -> Vec<Option<std::ops::Range<usize>>> {
+    let rows = &diff.rows;
+    let mut out = vec![None; rows.len()];
+    for row in split {
+        if let (Some(l), Some(r)) = (row.left, row.right) {
+            if rows[l].kind == Kind::Del && rows[r].kind == Kind::Add {
+                if let Some((x, y)) = similar_span(&rows[l].text, &rows[r].text) {
+                    out[l] = Some(x);
+                    out[r] = Some(y);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Word-level emphasis per row (unified view). In each run of changes, a deleted line is paired with the next
+/// added line that keeps at least half of it (common prefix + suffix); unpaired lines get none,
+/// so a rewritten line is not painted from end to end.
+pub fn emphasis(diff: &FileDiff) -> Vec<Option<std::ops::Range<usize>>> {
+    let rows = &diff.rows;
+    let mut out = vec![None; rows.len()];
+    let mut k = 0;
+    while k < rows.len() {
+        if rows[k].kind == Kind::Context {
+            k += 1;
+            continue;
+        }
+        let end = rows[k..]
+            .iter()
+            .position(|r| r.kind == Kind::Context)
+            .map_or(rows.len(), |p| k + p);
+        let dels: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Del).collect();
+        let adds: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Add).collect();
+        let mut next = 0;
+        for &d in &dels {
+            for (t, &a) in adds.iter().enumerate().skip(next) {
+                if let Some((x, y)) = similar_span(&rows[d].text, &rows[a].text) {
+                    out[d] = Some(x);
+                    out[a] = Some(y);
+                    next = t + 1;
+                    break;
+                }
+            }
+        }
+        k = end;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\n";
+    const HEAD: &str = "a\nb\nC\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nN1\nN2\no\np\n";
+
+    #[test]
+    fn keeps_every_line() {
+        let d = diff(BASE, HEAD, 3);
+        let olds = d.rows.iter().filter(|r| r.old.is_some()).count();
+        let news = d.rows.iter().filter(|r| r.new.is_some()).count();
+        assert_eq!((olds, news), (BASE.lines().count(), HEAD.lines().count()));
+    }
+
+    #[test]
+    fn far_changes_are_two_hunks_near_ones_merge() {
+        assert_eq!(diff(BASE, HEAD, 3).hunks.len(), 2);
+        assert_eq!(diff(BASE, HEAD, 6).hunks.len(), 1);
+    }
+
+    #[test]
+    fn hunk_header_and_label() {
+        let d = diff(BASE, HEAD, 3);
+        assert_eq!(d.hunks[0].header(), "@@ -1,6 +1,6 @@");
+        assert_eq!(d.hunks[0].label(&d.rows), "見た: 3 行 → 3 行");
+        assert_eq!(d.hunks[1].label(&d.rows), "見た: 14 行 → 14〜15 行");
+    }
+
+    #[test]
+    fn split_pads_the_short_side() {
+        let d = diff(BASE, HEAD, 3);
+        let (rows, bands) = split(&d);
+        // Both files in full: every base line on the left, every head line on the right.
+        assert_eq!(
+            rows.iter().filter(|r| r.left.is_some()).count(),
+            BASE.lines().count()
+        );
+        assert_eq!(
+            rows.iter().filter(|r| r.right.is_some()).count(),
+            HEAD.lines().count()
+        );
+        let filler = rows.iter().position(|r| r.left.is_none()).unwrap();
+        assert!(bands[1].contains(&filler));
+    }
+
+    #[test]
+    fn rewritten_lines_get_no_emphasis() {
+        let d = diff("a\nlet x = 1;\nb\n", "a\n// note\nlet x = 2;\nb\n", 3);
+        let e = emphasis(&d);
+        let note = d.rows.iter().position(|r| r.text == "// note").unwrap();
+        let x2 = d.rows.iter().position(|r| r.text == "let x = 2;").unwrap();
+        assert_eq!(e[note], None);
+        assert_eq!(e[x2], Some(8..9));
+    }
+
+    #[test]
+    fn split_emphasis_only_compares_rows_side_by_side() {
+        // The second deleted line resembles the third added one, but sits beside the second.
+        let d = diff(
+            "a\nlet x = 1;\nlet y = 1;\nb\n",
+            "a\nlet x = 2;\n// note\nlet y = 2;\nb\n",
+            3,
+        );
+        let (split, _) = split(&d);
+        let e = split_emphasis(&d, &split);
+        let y1 = d.rows.iter().position(|r| r.text == "let y = 1;").unwrap();
+        let note = d.rows.iter().position(|r| r.text == "// note").unwrap();
+        assert_eq!((e[y1].clone(), e[note].clone()), (None, None));
+        // The unified view pairs them by likeness instead.
+        assert!(emphasis(&d)[y1].is_some());
+    }
+
+    #[test]
+    fn changed_span_is_the_middle() {
+        let (a, b) = changed_span("let x = old_value;", "let x = new_value;");
+        assert_eq!(
+            (&"let x = old_value;"[a], &"let x = new_value;"[b]),
+            ("old", "new")
+        );
+    }
+}

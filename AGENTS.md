@@ -4,11 +4,12 @@ lievre のリポジトリで作業する AI エージェント向けです。利
 
 ## 場所
 
-pnpm のワークスペースです（設定は `pnpm-workspace.yaml`）。パッケージは `packages/` に3つあります。
+pnpm のワークスペースです（設定は `pnpm-workspace.yaml`）。パッケージは `packages/` に3つと、Rust の crate が1つあります。
 
 - `packages/tokens`（`@lievre/tokens`）：トークンの正 `tokens.css` と、そこから書き出す `tokens.json`。
 - `packages/react`（`@lievre/react`）：部品は `src/components`（`src/index.ts` から export）、スタイルは `src/styles/lievre.css`。Story は `src/stories`、テストは `src/test`。
 - `packages/tui`（`@lievre/tui`）：端末の部品。色と字の組を決める `src/core` と、Ink で描く `src/ink`。
+- `packages/gpui`（crate `lievre-gpui`）：GPUI の部品。pnpm のワークスペースには入れない。描画に依らない `src/core`、gpui で描く `src/ui`、書き出した `src/tokens.rs`、見本の窓 `gallery/`。使い方は [packages/gpui/README.md](packages/gpui/README.md)。
 - 独自の lint：`packages/react/scripts/stylelint-lievre.mjs`（CSS）、`packages/react/eslint.config.mjs`（TSX）。ルールごとのテストは `packages/react/src/test/lint.test.tsx`。
 - 設計：`DESIGN.md`（リポジトリの直下。`pnpm pack` のときに `packages/react` へ写します）。
 - 見本集：`scripts/design-system/`（Claude の Design System の Artifact に載せるファイルを書き出す。下の「見本集を更新する」）。
@@ -20,9 +21,10 @@ pnpm run typecheck && pnpm run lint && pnpm test
 ```
 
 - コマンドはリポジトリの直下で実行します。各パッケージに流れます（1つだけなら `pnpm --filter @lievre/react run test` のように `--filter` を付けます）。
-- `tokens.css` を変えたら `pnpm run tokens`、部品の props や説明（`/** */`）を変えたら `pnpm run llms`。どちらも書き出し忘れは `pnpm test` が止めます。
+- `tokens.css` を変えたら `pnpm run tokens`（`tokens.json` と、GPUI の `packages/gpui/src/tokens.rs`）、部品の props や説明（`/** */`）を変えたら `pnpm run llms`。どちらも書き出し忘れは `pnpm test` が止めます。
 - `pnpm-lock.yaml` を変えたら `nix run github:shiroinock/workflows#nix-hashes -- --fix .#default.pnpmDeps`（`flake.nix` の依存のハッシュを合わせる）。ずれは CI の「Nix のハッシュ」が止めます。
 - 作業の前に下書きの PR を開き、本文の「触るファイル」を書いてから `pnpm run check:overlap` を流す。ほかの開いた PR と重なるファイルが出たら、手を付ける前に分け方を決めるか、相手の枝に積む。
+- `packages/gpui` を変えたら `nix build .#gpui`（中で `cargo test --workspace` も流れる）。`packages/gpui/src/tokens.rs` は `pnpm run tokens` が tokens.json と一緒に書き出す（`packages/gpui/schemes/`・`proposed/` を変えたときも流す）。
 - `pnpm run build` は react の lib・デモ・Storybook と、tui の lib まで作ります。`pnpm --filter @lievre/react run check:pack` で `pnpm pack` の中身を確かめます。
 
 ## 見本集を更新する

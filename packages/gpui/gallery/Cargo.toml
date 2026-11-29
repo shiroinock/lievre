@@ -1,0 +1,31 @@
+[package]
+name = "lievre-gpui-gallery"
+version = "0.0.0"
+description = "lievre-gpui の見本の窓と、測った結果の書き出し"
+edition.workspace = true
+publish = false
+
+[dependencies]
+lievre-gpui = { path = ".." }
+gpui.workspace = true
+gpui_platform.workspace = true
+
+# Only for --capture: flips this app's own appearance (NSApp.appearance), never the OS setting.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", optional = true }
+objc2-app-kit = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSApplication", "NSAppearance", "NSResponder"] }
+objc2-foundation = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSString"] }
+
+[features]
+default = []
+# Writes the window to PNG with Window::render_to_image (gpui's test-support).
+capture = ["gpui/test-support", "gpui_platform/test-support", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+
+# Runs on the main thread (harness = false): the platform's text system wants it on macOS.
+[[test]]
+name = "layout"
+harness = false

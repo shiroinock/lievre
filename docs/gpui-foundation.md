@@ -1,0 +1,166 @@
+# lievre を GPUI に広げる道
+
+lievre のデザイン言語を、GPUI（Zed の UI フレームワーク）でも組めるかを確かめた記録です。試作は `spikes/gpui` に置き、そのあと crate `lievre-gpui` として [packages/gpui](../packages/gpui/README.md) に移しました（11節の 1）。下の記録の道筋は、移したあとの場所で書いています。GPUI の版の選び方（`gpui-pre` 0.3.14）、nix でのビルド、Metal のシェーダーの避け方は、hunk-review の設計（shiroinock/hunk-review#1 の `docs/design.md`）で見極め済みのものを使い、ここでは調べ直していません。
+
+- 土台は `gpui-pre` 0.3.14 だけ。gpui-kit・gpui-component は使わず、作り方を読んだだけです。
+- 画面の証跡は、アプリ自身が `Window::render_to_image` で書き出しました（画面の外に開いた窓。画面収録の権限は要らない）。
+- 測った数はすべて試作が書き出したもの（[packages/gpui/gallery/report.md](../packages/gpui/gallery/report.md)）で、手で写していません。
+
+## 要点
+
+| 問い                                         | 答え                                                                                                                                                                                                                            |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React 版・TUI 版と同じデザイン言語で組めるか | **組める。** トークンから書き出した型だけで、ボタン・段落・見出し・タブ・印・差分の部品を描き、React 版と並べてほぼ同じ見た目になった（下の画面）                                                                               |
+| 日本語の組版                                 | **行ける。ただし字間と約物の詰めは自前。** 折り返しと禁則・書体の切り替え・行の高さと字面の中央・`palt` は GPUI のままで足りた。字間（`letter-spacing`）の口が無く、約物が続くところの詰めは自前で足した                        |
+| 基準を GPUI でも測れるか                     | コントラスト（WCAG の 4.5:1・3:1）は、描画に依らない中核でそのまま測れる。配置の基準（DESIGN.md「余白と配置」の 3〜5）も、GPUI の描いた四角（`painted_quads`）と字の下線（`painted_underlines`）で測れる。`cargo test` に入れた |
+| 差分の部品                                   | 1列と左右、hunk の左の溝、溝の上端に貼りつくチェックと `+` まで描けた。全文を出し、畳む形は作っていない                                                                                                                         |
+| ダークモード                                 | 既定は OS の外観に従い、開いたまま切り替わる（アプリの外観だけを替えて確かめた）。Paper・Ink とも、試作で使う組はすべて下限を超えた                                                                                             |
+| nix                                          | 直下の flake の `packages.gpui`（試作のあいだは `spikes/gpui/flake.nix`）。aarch64-darwin で `nix build`・`nix flake check` が通った（手元の nix は sandbox が切ってあり、sandbox ありでは確かめていない）                      |
+
+## 1. 作り
+
+```text
+packages/tokens/tokens.json ───┐
+packages/gpui/schemes/*.json ──┼─ packages/tokens/scripts/build-rust.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
+packages/gpui/proposed/*.json ─┘                                              │
+                                                             ┌────────────────┘
+                                                             ▼
+                          src/core（gpui に依らない）：色とコントラスト、行の高さ、テーマ、禁則、差分の形
+                                                             │
+                                                             ▼
+                          src/ui（gpui）：テーマの global、書体、部品、見本の窓
+```
+
+- **トークンは手で写さない。** `pnpm run tokens` が tokens.json と一緒に書き出します（`packages/tokens/scripts/build-rust.mjs`。試作のあいだは `scripts/gen-tokens.mjs`）。tokens.json を読み、色の 34 個を `Palette` の欄に、字の大きさ・太さ・行の高さの倍率・余白・角・密度（comfortable / compact）・文字の設定（standard / interface）・動きを定数に書き出します。`var(--lv-…)` の別名は同じテーマの中で引き直します。書き出し忘れは `pnpm test`（`packages/tokens/test/tokens.test.mjs`）が止めるので、リポジトリの CI で気付けます。
+- **中核は描画に依らない。** @lievre/tui の `src/core` と同じく、色・コントラスト・4px の格子の行の高さ・テーマ・禁則・差分の形を `src/core` に置き、gpui を import しません。`cargo test` は窓を開かずにこの層を確かめます。
+- **配色は値で渡す。** `Theme { scheme: Scheme, mode: Mode, density, typography }` を gpui の global に置き、`Scheme` の名前は `Cow<'static, str>` なので、書き出した `LIEVRE`・`SLATE` のほか、実行時に作った配色も同じ型で入ります。部品はそこから色を引きます。部品は既定の配色を決め打ちしないので、JSON から読んだ配色（lievre#74 のあと）もそのまま入ります。
+- **Provider の代わり。** React の `LievreProvider` に当たるのは、根で置く `LievreTheme` の global です。入れ子の Provider（一部だけテーマを替える）は、まだ作っていません。
+
+## 2. 日本語の組版
+
+| 確かめたこと     | GPUI にあるもの                                                                                               | 自前で足したもの                                                                                                                                                                            | 結果                                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 和文と欧文の書体 | `Font` の `fallbacks`。macOS では CoreText の cascade list に渡り、字ごとに切り替わる                         | 書体の並びの絞り込み。CSS は入っていない書体を飛ばすが、GPUI は先頭の書体が無いと並び全体を捨てて Helvetica に落ちる。起動時に `all_font_names()` で入っている書体だけに絞る（`ui::stack`） | `Menlo → Lievre Sans` の並びで、英数字は Menlo、日本語は cascade の書体で描けた。絞り込む前は、等幅の並びの先頭の `Lievre Wide Marks`（Web だけの部分集合）が無いため、等幅が Helvetica になっていた |
+| 行の高さ         | `line_height` に px を渡せる。行の箱の上下に (行の高さ − ascent − descent) / 2 を置く（CSS の半行送りと同じ） | 4px の格子に丸める `core::line`（`round(1.7em, 4px)` と同じ答え）                                                                                                                           | Lievre Sans（16/28・14/24・14/20・22/32）も Lievre Term JP（14.4/24）も、日本語の字面の枠の中央と行の箱の中央の差が 0.00px。書体の側で直した中央そろえが、GPUI でもそのまま効く                      |
+| 折り返しと禁則   | ICU4X の行分割（UAX #14、`LineSegmenter`）。折り返しの位置は、shape したあとの字の位置で決める                | 検査だけ（`core::kinsoku`）。行頭禁則（`、。」ー`・小書きの仮名など）と行末禁則（`「（` など）                                                                                              | 3つの文 × 幅 97 通り（96〜480px）で破れ 0。小書きの仮名を行頭に置かない（ICU の strict）ので、Chrome の既定（`line-break: auto`。画面では「キャッシ／ュ」と分けた）より厳しい。ぶら下げは無い        |
+| 字詰め（仮名）   | `FontFeatures` で OpenType の機能を渡せる。`palt` が効く                                                      | なし                                                                                                                                                                                        | 見出しの `palt` は React 版と同じ詰まり方（下の画面の「「見出し」と、約物の詰め」）                                                                                                                  |
+| 字間             | **無い**（`letter-spacing` に当たる style が無い）                                                            | まだ。字ごとに位置をずらす要素（`StyledText` を自分で並べる）が要る                                                                                                                         | 見出しの字間（`--lv-tracking-heading` 0.04em）は出せず、React 版より少し詰まって見える                                                                                                               |
+| 約物が続くところ | 書体の `chws`（文脈で約物を詰める機能）があれば使えるが、Lievre Sans に `chws` は無い                         | `core::kinsoku::trim_pairs` が `」、`・`」「`・`（「` などの組を見つけ、その字の run にだけ `halt`（半角の約物）を当てる。段落の部品（`Text`）で使う                                        | Chrome の `text-spacing-trim` と同じく「かっこ」、が詰まった。書体に `chws` を入れれば、この自前は要らなくなる                                                                                       |
+| 本文の中の等幅   | 1つの段落の中で run ごとに書体を替えられる。字の大きさは段落で1つ                                             | `Text::mono(範囲)`（`.lv-mono` と同じく同じ大きさで Lievre Term JP にする）                                                                                                                 | ベースラインも高さもそろった。React 版の `.lv-mono` は `max(1em, 14.4px)` なので、14px の本文の中では大きさが変わる。GPUI では段落の中で大きさを替えられない                                         |
+| 字形の無い字     | cascade に任せる                                                                                              | なし                                                                                                                                                                                        | `✗`・`⌃` は Lievre Sans にも Lievre Term JP にも無く、システムの書体で描かれる（下の帯の `⌃- 戻る`）                                                                                                 |
+
+見立て：**行ける。自前が要るのは字間と約物の詰めで、無理なものは見当たらない。** 折り返しはブラウザより禁則に厳しいくらいで、字面の中央そろえも書体の側の直しがそのまま効きます。ただし確かめたのは macOS だけです。gpui の Linux の書体の切り替えはソースに「Linux はまだ fallbacks を設定できない」という注記があり（`text_system.rs` の `TODO`）、Linux では和欧の切り替えが効かない見込みです。
+
+## 3. 基準を GPUI でも測れるか
+
+- **コントラスト**：測れる。`core::rules` に、試作の部品と差分の行が頼る組と下限（DESIGN.md の 4.5:1・3:1・選択の面の 1.3:1）を置き、`cargo test` が両方の配色と両方のテーマで確かめます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。lievre#74 の `contrast-rules.json` ができたら、そのデータを読むように替えます。
+- **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
+- **配置（上下左右の中央・操作の高さと余白）**：測れる。`packages/gpui/gallery/tests/layout.rs` が、部品を GPUI のテスト用の窓に描き、描いたものから React 版の `measure-alignment.js` と同じ距離（枠の内側から字までの `l` `r` `t` `b`）を測ります（[packages/gpui/README.md](../packages/gpui/README.md) の「配置の検査」）。
+  - 箱は `Window::painted_quads()` の四角。字の位置は GPUI に取り出す口が無いので、外側の div に下線を付け、部品の中の字が継いだ下線（`Window::painted_underlines()`）の左端・幅・高さから、送りの範囲とベースラインを出します。上下は日本語の字面の枠で、左右は送りの範囲で測ります（React 版の左右は墨）。
+  - 見たもの：Button（主・副・危険・押せない × Md・Sm × comfortable・compact）、Badge、Tabs、1列｜左右の切り替え、差分の溝のチェックと `+`。すべて、上下 0.8px・左右 0.5px の内に入りました（測った表は試験の出力）。
+  - 見つかったこと：GPUI は字の箱を整数の px に丸めて組み、字はその左に寄るので、送りが整数の px でない字（英数字を含むもの）は、最大 0.5px 左に寄ります。基準の内ですが、溝の `+` はちょうど上限です。
+- **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。
+
+## 4. 部品と画面の比べ
+
+左が GPUI、右が React 版（`@lievre/react` をソースから描いたもの。[packages/gpui/gallery/compare](../packages/gpui/gallery/compare)）。同じ文、同じ並びです。React 版にファイルのタブと下の帯は無いので、右にはありません。
+
+| テーマ | lievre                                           | slate（lievre#74 の配色）                       |
+| ------ | ------------------------------------------------ | ----------------------------------------------- |
+| Paper  | ![](gpui-foundation/components-lievre-paper.png) | ![](gpui-foundation/components-slate-paper.png) |
+| Ink    | ![](gpui-foundation/components-lievre-ink.png)   | ![](gpui-foundation/components-slate-ink.png)   |
+
+| 部品                          | 中身                                                                                                                                   | hunk-review で使うところ               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Button                        | 主・副・控えめ・危険、`Sm`、押せない、フォーカスの輪郭（GPUI に outline が無いので、4px 大きい枠に 2px の線を引いて 2px の間を空ける） | `送る`・`コメント`・`取消`             |
+| Badge                         | 中立・成功などの印                                                                                                                     | `下書き 1`・`PR 外`・`ruby-lsp ✓`      |
+| Text・Heading                 | 段落（約物の詰め・本文の中の等幅つき）、見出しの4段                                                                                    | 説明・PR の題                          |
+| Tabs                          | タブの並び。進み（`1/3`・`済`、等幅）と印（`PR 外`）、グループの区切りも持てる                                                         | 開いたファイルのタブ（L4）             |
+| 下の帯                        | 名前と記号（`ruby-lsp ✓ · ts-ls off · 3f9c2e1 · ⌃- 戻る`）                                                                             | StatusBar（L6）                        |
+| 差分の行・hunk の溝・切り替え | 次の節                                                                                                                                 | DiffLine・DiffHunk・DiffSplit・L9・L10 |
+
+見た目のずれは、見出しの字間（上の表）と、ブラウザが小書きの仮名の前でも折り返すことによる行の分かれ目だけでした。
+
+## 5. 差分の部品
+
+| テーマ | lievre                                     | slate                                     |
+| ------ | ------------------------------------------ | ----------------------------------------- |
+| Paper  | ![](gpui-foundation/diff-lievre-paper.png) | ![](gpui-foundation/diff-slate-paper.png) |
+| Ink    | ![](gpui-foundation/diff-lievre-ink.png)   | ![](gpui-foundation/diff-slate-ink.png)   |
+
+2つ目の hunk（見た印つき）の上端を画面の外まで流した状態です。チェックと `+` は画面の上端に貼りついています。
+
+- **全文**：`core::diff` は両方のファイルの全部の行を持ち、hunk（`-U3`）は見た印の単位にだけ使います。1列は全行を流し、左右は文脈の行を同じ高さに並べ、hunk の中は消した行と足した行を上から組にして、短い側を空の行で埋めます。試験で「base の全行が左に、head の全行が右にある」ことを確かめています。描くのは `uniform_list` で、見えている行だけです。
+- **hunk の溝**：行番号のさらに左の 24px の帯。各行が自分の分の帯を描くので、積み重なって hunk の高さいっぱいになります。見ていない hunk は `surface-sunken`、見た hunk は `selected` の地と左端の `accent` の線。`@@` の行は無く、範囲はチェックの読み上げの名前（変えた行だけ。例：`見た: 14 行 → 14〜15 行`）とツールチップ（`-U3` の範囲。例：`@@ -11,7 +11,8 @@`）だけです。
+- **sticky**：チェックと `+` は行の中に描かず、`uniform_list` の `UniformListDecoration` で、リストの上に重ねる層として描きます。上端の位置は `max(hunk の上端, 画面の上端)` を `hunk の下端 − 操作の高さ` で頭打ちにしたものです。注意：GPUI がこの層に渡す `bounds` は、スクロールの分だけもうずらしてあります（内容の座標）。画面の座標のつもりで計算すると、操作が見えなくなります。
+- **チェックボックス（L10）**：見せるのは 16px の箱で、押せる範囲は 24px 四方（WCAG 2.5.8）。名前は必ず付けます。
+- **語の強調**：変わった行の組の、間の違うところに案のトークン（`diff-add-emphasis`・`diff-del-emphasis`）の地を付けます。組にするのは、半分以上が同じままの行どうしだけです（上から順に組にすると、書き直した行が端から端まで塗られたため）。1列では、一続きの変更の中で似た行を探して組にし、左右では、隣に並んだ行どうしだけを比べます（離れた行の強調が隣に出ないように）。
+- **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、色分け（tree-sitter）、範囲を選んでコメントする操作。
+
+## 6. テーマと外観
+
+- 既定は OS の外観に従います（`--theme system`）。起動したときは `App::window_appearance()` を読み、開いたままの切り替えは `Window::observe_window_appearance` で受けて、テーマの global を替えて `refresh_windows()` で描き直します。色はテーマから引くので、部品を作り直す必要はありません。`--theme paper|ink` で固定できます。
+- 確かめ方：`--capture` の最後に、このアプリの外観（`NSApp.appearance`）だけを反対に替え、開いたままの窓のテーマが替わることを確かめました（OS の設定は触らない）。手元では `ink → paper（開いたまま）` と出ました。
+- 差分の色は両方のテーマ・両方の配色で下限を超えます（[report.md](../spikes/gpui/report.md)）。足した行の字 14.48〜14.70（Paper）・11.59〜11.65（Ink）、消した行の字 14.11〜14.33・12.18〜12.24、行番号（`subtle`）は最も低い slate の Paper の消した行で 4.97。
+- 見つかったこと：見た hunk の地（`selected`）の上に、空のチェックの輪郭（`border-strong`）を置くと 2.67（Paper）・2.47（Ink）で 3:1 に届きません。見た hunk のチェックは `accent` で塗るので、輪郭は `accent / selected`（5.08 以上）になり、問題は起きません。チェックを外したまま見た地に置く形（たとえば「一部だけ見た」）を作るなら、輪郭の色を別に決める必要があります。
+
+## 7. DESIGN.md とのずれ
+
+| DESIGN.md の約束                                                  | GPUI の試作                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 本文16px・操作14px・補助12px、等幅は 14.4px より小さくしない      | 同じ（トークンから書き出した値）                                                                                                                                                                                                                  |
+| 行の高さは4pxの格子（`round(1.7em, 4px)`）                        | 同じ（`core::line`）                                                                                                                                                                                                                              |
+| 色は役割で使う                                                    | 同じ。差分の足した・消したは状態の色の面（`success-soft`・`danger-soft`）、選択と見た印はウルトラマリンの系統                                                                                                                                     |
+| 面と線で階層。影を使わない。フォーカスの輪郭は残す                | 影は使っていない。輪郭は GPUI に outline が無いので枠で描いた。ボタン・タブ・溝の操作・切り替えに `focus_visible`（キーボードで動かしたときだけ）で付けた。**キーボードで動かしての確かめはしていない**（見本の画像の輪郭は、印として描いたもの） |
+| 片側だけの色の帯を飾りに使わない                                  | hunk の溝の左端の線は「見た」という状態の印（選択中の行の線と同じ扱い）                                                                                                                                                                           |
+| 見出しの字間 0.04em と `palt`                                     | `palt` は同じ。**字間は出せない**                                                                                                                                                                                                                 |
+| 等幅の中の約物を全角にする（`Lievre Wide Marks`）                 | **できていない。** `Lievre Wide Marks` は Web の部分集合で、デスクトップの書体として配っていない。等幅の中の `…` `※` などは端末と同じく半角                                                                                                       |
+| 本文の書体の並び（`Lievre Sans` → `IBM Plex Sans JP` → システム） | 同じ並びを使う。入っていない書体は飛ばす（自前の絞り込み）                                                                                                                                                                                        |
+| 上下左右の中央を測る（`pnpm run test:layout`）                    | 同じ基準で `cargo test` が測る（3節）。フォーカスの輪郭と、本文・見出しの段落は見ていない                                                                                                                                                         |
+| タッチの画面で 44px                                               | 対象外（デスクトップだけ）                                                                                                                                                                                                                        |
+
+## 8. nix
+
+試作のあいだは、試作だけの flake にしていました（`spikes/gpui/flake.nix`）。正式にしたときに、直下の flake の `packages.gpui`・`apps.gpui`・`devShells.gpui`・`checks.gpui`・`checks.gpui-tokens` に移しました（作り方は `packages/gpui/package.nix`）。
+
+- 直下の `nix flake check` は、Node のライブラリと一緒に Rust の gpui（依存がおよそ 700 個）までビルドします。リポジトリの CI は `nix flake check` を流していない（「Nix のハッシュ」は pnpm の依存だけを取る）ので、ほかの PR の検査は重くなりません。
+- Node のビルドの入力（`src`）からは `packages/gpui` を外しているので、Rust を変えても Node のライブラリは作り直しになりません。
+
+確かめたこと（aarch64-darwin）：
+
+- `nix build .#gpui` が通った（ビルドの中で `cargo test --workspace` の 20 件も流れる）。ビルドのログに `xcrun`・`metal` は無い（`gpui-pre-platform` の `runtime_shaders`）。
+- `nix flake check` が通った。x86_64-linux・aarch64-linux は `nix flake check --all-systems --no-build` で評価まで通した。
+- **sandbox ありでは確かめていない。** 手元の nix は `sandbox = false` で、`--option sandbox true` は信頼されたユーザーでないため無視された（`ignoring the client-specified setting 'sandbox'`）。hunk-review の試しでは sandbox ありで通ったと引き継いでいるが、この flake では見ていない。正式にするときに CI（macOS のランナー）で確かめる。
+- 書体は lievre-fonts の公開のリリースから `fetchurl` で取り（`fonts.json` のハッシュで固定）、`wrapProgram --set-default LIEVRE_FONT_DIR` で渡す。ビルドの中でネットワークに出ない。
+- 実行ファイルは 9.4MB（リリースビルド）。`/usr/local`・`/opt/homebrew` を指さない。
+
+確かめていないこと：Linux のビルドと起動（手元にビルダーが無い。`buildInputs` と `LD_LIBRARY_PATH` は nixpkgs の zed-editor と同じ形にした）。
+
+## 9. tokens.json に足す案
+
+試作の中で `packages/gpui/proposed/tokens.json` に置き、測りました。配色（schemes/）に無いときは、ここの値で補います（lievre#74 の「既定で補う」）。
+
+| トークン（案）                | Paper                      | Ink                        | 測ったこと（`text` との比）                              |
+| ----------------------------- | -------------------------- | -------------------------- | -------------------------------------------------------- |
+| `diff-add-emphasis`           | `#b9e4d6`                  | `#1d5446`                  | 12.27〜12.46 / 7.57〜7.61                                |
+| `diff-del-emphasis`           | `#f6c8c1`                  | `#6a302a`                  | 11.31〜11.49 / 8.81〜8.86                                |
+| `diff-filler`（左右の空の行） | `var(--lv-surface-sunken)` | `var(--lv-surface-sunken)` | 字は載らない。文脈の行（`surface-raised`）と見分けられる |
+
+まだ値を決めていないもの（hunk-review#1 の T3・T4）：選択が足した行・消した行に重なったときの地（`diff-add-selected`・`diff-del-selected`）、コードの色分けの字（`code-keyword` など）。色分けは tree-sitter をつなぐときに、どの地の上でも 4.5:1 を超える値を決めます。
+
+## 10. lievre#74（配色の差し込み）との関係
+
+- 配色 slate は #74 のブランチの `spikes/color-scheme/schemes/slate.json` を、`packages/gpui/schemes/slate.json` に写しました（形は #74 のまま。読み込む側は `seed` を見ない）。書き出した `Scheme` の型は、テーマ（Paper / Ink）の両方を持つ配色で、名前も #74 に合わせています。
+- 作っていないもの（#74 のマージのあと）：JSON から読む、足りないトークンを既定で埋める（試作では書き出すときに埋めている）、`[lievre] scheme` → `LIEVRE_SCHEME` の順で決める（試作は `LIEVRE_SCHEME` と `--scheme` だけ）。
+- 触るファイルは #74 と重なりません（`pnpm run check:overlap`）。
+
+## 11. 正式にするなら
+
+1. **置き場所**（済み）：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。見本の窓と測りの道具は、別の crate `lievre-gpui-gallery`（`packages/gpui/gallery`）にした。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
+2. **トークン**（済み）：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
+3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の案のトークン（9節）は tokens.css に移す。
+4. **配置の検査**（済み）：`painted_quads()` と字の下線から、上下左右の中央・操作の高さと左右の余白を測る試験を作った（`packages/gpui/gallery/tests/layout.rs`。React 版の `test:layout` に当たるもの）。部品を足したら、ここにも足す。
+5. **組版の自前**：字間を出す要素を作る。約物の詰めは、Lievre Sans に `chws` を入れられるかを lievre-fonts で見て、入れば自前をやめる。`Lievre Wide Marks` をデスクトップでも配るか決める。
+6. **部品**：hunk-review の段 0（hunk-review#1 の「作る順番」）に合わせ、CodeView（L0）と色分け（L3・T4）、差分（L1・L2・L8・L9・L10）、FileTab（L4）、FileListItem（L5）、StatusBar（L6）、Banner（L7）、Textarea（IME）を足す。フォーカスの輪郭をキーボードで動かして確かめ、配置の検査にも入れる。
+7. **Linux**：CI で `nix build` を流し、書体の切り替えが効かない件（2節）を確かめる。
+8. **配色**：#74 のマージのあと、JSON から読む・既定で埋める・`[lievre] scheme` → `LIEVRE_SCHEME` の順を作る。

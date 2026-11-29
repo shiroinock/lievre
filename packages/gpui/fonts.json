@@ -1,0 +1,10 @@
+{
+  "$description": "lievre-fonts の公開のリリースから取る書体。nix は fetchurl で、手元は scripts/fetch-fonts.sh で同じものを取る。",
+  "version": "v0.1.1",
+  "files": {
+    "LievreSans-Regular.ttf": "sha256-eQ1YJ2nYxfugVmMQilHXxHF3xtLxfgStedipdkaxhSU=",
+    "LievreSans-SemiBold.ttf": "sha256-0H/6PKW2SdAXfublx6DHKCGA8AVZZ7j8zFOOnkocJeE=",
+    "LievreTermJP-Regular.ttf": "sha256-BxBKTHlwq9inH7X1JZfoC12oHWf+67AooeoOlewtfkE=",
+    "LievreTermJP-SemiBold.ttf": "sha256-QFMUvU0DUdk/uM0oKQCgHDxPPL05u2FN9VLZmi/DxEI="
+  }
+}
