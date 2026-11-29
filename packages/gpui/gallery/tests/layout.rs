@@ -542,14 +542,14 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             .find(|l| {
                 l.left >= gutter_left
                     && l.right <= gutter_left + GUTTER
-                    && l.underline > row_top + GUTTER
-                    && l.underline < row_top + 2.0 * GUTTER
+                    && l.underline > row_top + ROW
+                    && l.underline < row_top + 2.0 * ROW
             })
             .copied()
             .unwrap_or_else(|| panic!("hunk {h} の「+」が溝に無い（{:?}）", shot.lines));
         let mut row = Row {
             name: format!("差分の溝 hunk {h} の「+」（左右だけ）"),
-            height: GUTTER,
+            height: ROW,
             l: plus.left - gutter_left,
             r: gutter_left + GUTTER - plus.right,
             t: 0.0,

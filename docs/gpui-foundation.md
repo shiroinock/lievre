@@ -125,7 +125,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 | 見出しの字間 0.04em と `palt`                                     | 同じ（字間は `Tracked`）                                                                                                                                                                                                                          |
 | 等幅の中の約物を全角にする（`Lievre Wide Marks`）                 | **できていない。** `Lievre Wide Marks` は Web の部分集合で、デスクトップの書体として配っていない。等幅の中の `…` `※` などは端末と同じく半角                                                                                                       |
 | 本文の書体の並び（`Lievre Sans` → `IBM Plex Sans JP` → システム） | 同じ並びを使う。入っていない書体は飛ばす（自前の絞り込み）                                                                                                                                                                                        |
-| 上下左右の中央を測る（`pnpm run test:layout`）                    | 同じ基準で `cargo test` が測る（3節）。フォーカスの輪郭と、本文・見出しの段落は見ていない                                                                                                                                                         |
+| 上下左右の中央を測る（`pnpm run test:layout`）                    | 同じ基準で `cargo test` が測る（3節）。見出しは字間と行の箱も見る。フォーカスの輪郭と、本文の段落は見ていない                                                                                                                                     |
 | タッチの画面で 44px                                               | 対象外（デスクトップだけ）                                                                                                                                                                                                                        |
 
 ## 8. nix

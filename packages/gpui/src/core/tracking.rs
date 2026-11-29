@@ -49,17 +49,17 @@ pub fn lines(
             && k > start
             && line_width + w > wrap + EPSILON
         {
-            match candidate.take() {
-                Some((at, before)) => {
-                    out.push(start..at);
-                    start = at;
-                    line_width -= before;
-                }
-                None => {
-                    out.push(start..k);
-                    start = k;
-                    line_width = 0.0;
-                }
+            if let Some((at, before)) = candidate.take() {
+                out.push(start..at);
+                start = at;
+                line_width -= before;
+            }
+            // What is carried over from the last break may still not fit with this cluster
+            // (a long word with no break in it): break before this cluster as well.
+            if k > start && line_width + w > wrap + EPSILON {
+                out.push(start..k);
+                start = k;
+                line_width = 0.0;
             }
         }
         line_width += w;
@@ -127,6 +127,19 @@ mod tests {
             assert_eq!(parts.concat(), text);
             let bad = crate::core::kinsoku::check(&parts);
             assert!(bad.is_empty(), "幅 {wrap}: {parts:?} {bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_word_after_a_break_is_cut_to_the_width() {
+        // 「見出し」 then a Latin word with no break inside it, wider than the line.
+        let text = "見出し internationalization";
+        let cs = clusters(text, 10.0);
+        let breaks = break_indices(text);
+        let lines = lines(&cs, &breaks, 1.0, Some(60.0));
+        assert_eq!(split(text, &cs, &lines).concat(), text);
+        for line in &lines {
+            assert!(width(&cs[line.clone()], 1.0) <= 60.0 + 0.01, "{lines:?}");
         }
     }
 
