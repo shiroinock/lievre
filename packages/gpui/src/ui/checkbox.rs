@@ -18,6 +18,10 @@ pub const GUTTER_BOX: f32 = 16.0;
 /// What GutterCheckbox answers clicks on: 24×24 (WCAG 2.5.8), wider than the box.
 pub const GUTTER_TARGET: f32 = 24.0;
 
+/// Read after the name and state of a disabled box: AccessKit's disabled state has no setter
+/// in gpui's element API, so it is said in words.
+const DISABLED: &str = "押せない";
+
 type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// The colors of the box: (background, border, mark), as `.lv-checkbox`. "On" is always the
@@ -67,6 +71,9 @@ fn toggled(checked: bool) -> gpui::Toggled {
     }
 }
 
+/// The state is the caller's (controlled, as `checked` on the React side): `on_toggle` hands
+/// over the new state, and the caller draws again with it.
+///
 /// One on/off choice with a visible label. The box sits on the centre of the label's first line
 /// (DESIGN.md「余白と配置」5); the label also toggles it, as `<label htmlFor>` does.
 #[derive(IntoElement)]
@@ -133,6 +140,10 @@ impl RenderOnce for Checkbox {
             .when(!self.disabled, |ring| {
                 ring.focusable().tab_stop(true).cursor_pointer()
             })
+            .when(self.disabled, |ring| {
+                ring.aria_description(DISABLED)
+                    .cursor(gpui::CursorStyle::OperationNotAllowed)
+            })
             .flex_none()
             .p(px(2.0))
             .m(px(-4.0))
@@ -165,6 +176,9 @@ impl RenderOnce for Checkbox {
             .min_w_0()
             .text_color(hsla(if self.disabled { p.muted } else { p.text }))
             .when(!self.disabled, |l| l.cursor_pointer())
+            .when(self.disabled, |l| {
+                l.cursor(gpui::CursorStyle::OperationNotAllowed)
+            })
             .when_some(toggle, |l, f| {
                 l.on_click(move |_, window, cx| f(next, window, cx))
             })
@@ -249,7 +263,13 @@ impl RenderOnce for GutterCheckbox {
             .aria_label(self.label)
             .aria_toggled(toggled(self.checked))
             .group(group.clone())
-            .when(!self.disabled, |t| t.focusable().cursor_pointer())
+            .when(!self.disabled, |t| {
+                t.focusable().tab_stop(true).cursor_pointer()
+            })
+            .when(self.disabled, |t| {
+                t.aria_description(DISABLED)
+                    .cursor(gpui::CursorStyle::OperationNotAllowed)
+            })
             .flex_none()
             .size(px(GUTTER_TARGET))
             .flex()

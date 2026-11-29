@@ -19,7 +19,7 @@ use crate::tokens::{Palette, radius, text, weight};
 /// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
 pub const ROW: f32 = 24.0;
 /// The hunk gutter: wide enough for a 24×24 target (WCAG 2.5.8).
-pub const GUTTER: f32 = 24.0;
+pub const GUTTER: f32 = super::checkbox::GUTTER_TARGET;
 const NUMBER: f32 = 4.0 * 7.2 + 12.0;
 const SIGN: f32 = 2.0 * 7.2;
 
@@ -322,6 +322,7 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         .role(gpui::Role::Button)
         .aria_label("コメント")
         .focusable()
+        .tab_stop(true)
         .size(px(GUTTER))
         .flex()
         .items_center()

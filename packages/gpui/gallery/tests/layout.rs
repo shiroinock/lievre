@@ -675,7 +675,11 @@ fn checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
         if (gap - tokens::space::S2).abs() > TOL_X {
             problems.push(format!("箱とラベルの間 {gap:.2}px が 8px でない"));
         }
-        if wrap.is_some() && shot.lines.len() < 2 {
+        // 英字と和字は別の下線になるので、行の数はベースラインの数で数える。
+        let mut baselines: Vec<f32> = shot.lines.iter().map(|l| l.underline).collect();
+        baselines.sort_by(f32::total_cmp);
+        baselines.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        if wrap.is_some() && baselines.len() < 2 {
             problems.push("ラベルが折り返していない".into());
         }
         let mut row = Row {
@@ -710,7 +714,21 @@ fn gutter_checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
                 )
                 .into_any_element()
         });
-        let target = largest(&shot.quads).expect("押せる範囲").bounds;
+        let target = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| {
+                q.bounds.size.width == checkbox::GUTTER_TARGET
+                    && q.bounds.size.height == checkbox::GUTTER_TARGET
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "GutterCheckbox {name}：24px の押せる範囲が無い（{:?}）",
+                    shot.quads
+                )
+            })
+            .bounds;
         let b = shot
             .quads
             .iter()
@@ -721,15 +739,7 @@ fn gutter_checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
             })
             .unwrap_or_else(|| panic!("GutterCheckbox {name}：16px の箱が無い（{:?}）", shot.quads))
             .bounds;
-        let mut problems = Vec::new();
-        if target.size.width != checkbox::GUTTER_TARGET
-            || target.size.height != checkbox::GUTTER_TARGET
-        {
-            problems.push(format!(
-                "押せる範囲 {}×{}px が 24×24px でない",
-                target.size.width, target.size.height
-            ));
-        }
+        let problems = Vec::new();
         let mut row = Row {
             name: format!("GutterCheckbox {name}"),
             height: target.size.height,
