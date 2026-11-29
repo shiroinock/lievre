@@ -29,7 +29,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `l
   - ロゴ（`logo/`）は窓の塗りが既定の `--lv-accent` と同じ色で固定されている。
   - 見本集（Claude の Design System の Artifact）は既定の配色だけで書き出している。
 - 面のトークン（`--lv-bg`・`--lv-surface*`・`--lv-frame*`・`--lv-on-frame*`）を `@layer lievre.tokens` の外で定義すると、stylelint の `lievre/surface-tokens` が止める。
-- コントラストの検査は3か所に分かれている。Web は `packages/react/src/test/contrast.test.tsx`（`tokens.json` の値で測る）、端末は `packages/tui/src/core/palette.ts` の `PAIRS`（256 色に落とすときにも使う）、GPUI は `packages/gpui/src/core/rules.rs` の `RULES`（タブの線と差分の行の組を持つ）。
+- コントラストの検査は3か所に分かれている。Web は `packages/react/src/test/contrast.test.tsx`（`tokens.json` の値で測る）、端末は `packages/tui/src/core/palette.ts` の `PAIRS`（256 色に落とすときにも使う）、GPUI は `packages/gpui/src/core/rules.rs` の `RULES`（タブの線と差分の行の組を持つ）。（あとの作業で、Web と GPUI は 2.1 節の `contrast-rules.json` を読むように替えた。端末の `PAIRS` はまだ別。）
 - `@lievre/tui` は `tokens.json` を import して、`hex(theme, name)` で色を引く。
 - GPUI 版は `packages/gpui`（crate `lievre-gpui`）にある。`pnpm run tokens` が `src/tokens.rs` に色の `Palette` と配色の `Scheme`（`LIEVRE`・`SLATE`）を書き出す。`SLATE` の元は `packages/gpui/schemes/slate.json`（この設計の試作の `slate.json` を写したもの。足りない色は 1.3 節の b のとおり既定で補う）。見本の窓は `--scheme` と `LIEVRE_SCHEME` で配色を選べる。設定ファイルの `[lievre] scheme` と、JSON を実行時に読むのはまだ無い。差分の語の強調などの案のトークンは `packages/gpui/proposed/tokens.json` に置いている。配色の差し込みは、この作りを `@lievre/tokens` の正に寄せる形で進める（3.3 節）。
 

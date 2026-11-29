@@ -62,7 +62,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 
 ## 3. 基準を GPUI でも測れるか
 
-- **コントラスト**：測れる。`core::rules` に、試作の部品と差分の行が頼る組と下限（DESIGN.md の 4.5:1・3:1・選択の面の 1.3:1）を置き、`cargo test` が両方の配色と両方のテーマで確かめます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。lievre#74 の `contrast-rules.json` ができたら、そのデータを読むように替えます。
+- **コントラスト**：測れる。組と下限は `@lievre/tokens` の `contrast-rules.json`（[color-scheme.md](color-scheme.md) の 2.1 節）で、`pnpm run tokens` が `src/tokens.rs` の `RULES` に書き出し、`core::rules` が測ります。`cargo test` が両方の配色と両方のテーマで確かめ、`@lievre/tokens/scheme` と同じ見本（`packages/tokens/fixtures/contrast/`）で同じ答えになることも確かめます。案のトークンの組だけは `core::rules` に置きます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。
 - **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
 - **配置（上下左右の中央・操作の高さと余白）**：測れる。`packages/gpui/gallery/tests/layout.rs` が、部品を GPUI のテスト用の窓に描き、描いたものから React 版の `measure-alignment.js` と同じ距離（枠の内側から字までの `l` `r` `t` `b`）を測ります（[packages/gpui/README.md](../packages/gpui/README.md) の「配置の検査」）。
   - 箱は `Window::painted_quads()` の四角。字の位置は GPUI に取り出す口が無いので、外側の div に下線を付け、部品の中の字が継いだ下線（`Window::painted_underlines()`）の左端・幅・高さから、送りの範囲とベースラインを出します。上下は日本語の字面の枠で、左右は送りの範囲で測ります（React 版の左右は墨）。
