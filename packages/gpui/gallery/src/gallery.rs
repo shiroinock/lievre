@@ -6,11 +6,12 @@ use gpui::{
 
 use crate::samples;
 use lievre_gpui::core::line;
-use lievre_gpui::tokens::{radius, space, text, weight};
+use lievre_gpui::tokens::{self, radius, space, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
+use lievre_gpui::ui::tracked::Tracked;
 use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -224,7 +225,10 @@ fn components(cx: &App) -> impl IntoElement {
                                 .text_size(px(text::XL))
                                 .line_height(px(line::tight(text::XL)))
                                 .text_color(hsla(p.text))
-                                .child(samples::HEADING_PALT),
+                                .child(Tracked::new(
+                                    samples::HEADING_PALT,
+                                    tokens::line::TRACKING_HEADING,
+                                )),
                         )
                         .child(
                             div()
@@ -235,7 +239,7 @@ fn components(cx: &App) -> impl IntoElement {
                                 .child(samples::HEADING_PALT),
                         )
                         .child(
-                            Text::new("上は palt あり、下はなし。")
+                            Text::new("上は palt と字間あり、下はなし。")
                                 .size(TextSize::Small)
                                 .muted(),
                         ),

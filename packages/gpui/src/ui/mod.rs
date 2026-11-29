@@ -3,6 +3,7 @@ pub mod button;
 pub mod diff;
 pub mod tabs;
 pub mod text;
+pub mod tracked;
 
 use std::{borrow::Cow, path::PathBuf, sync::Arc};
 

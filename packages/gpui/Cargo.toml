@@ -19,3 +19,5 @@ publish = false
 
 [dependencies]
 gpui.workspace = true
+# The same line breaker GPUI wraps with, for the letter-spaced lines (core::tracking).
+icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }

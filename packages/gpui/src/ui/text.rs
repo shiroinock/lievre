@@ -4,10 +4,11 @@ use gpui::{
     TextRun, Window, div, px,
 };
 
+use super::tracked::Tracked;
 use super::{ActiveTheme, hsla, mono, sans, sans_halt, sans_palt};
 use crate::core::kinsoku;
 use crate::core::line;
-use crate::tokens::{text, weight};
+use crate::tokens::{self, text, weight};
 use gpui::Font;
 use std::ops::Range;
 
@@ -98,8 +99,8 @@ impl HeadingSize {
     }
 }
 
-/// A heading: semibold, tight line box, proportional kana (`palt`). Letter spacing
-/// (`--lv-tracking-heading` 0.04em) has no GPUI style, so it is left out (see docs).
+/// A heading: semibold, tight line box, proportional kana (`palt`) and letter spacing
+/// (`--lv-tracking-heading`, 0.04em), which GPUI has no style for ([`Tracked`]).
 ///
 /// The outline level (1–6, read out as the heading level) follows the document's structure and
 /// the size follows the look; neither is derived from the other.
@@ -138,7 +139,7 @@ impl RenderOnce for Heading {
             .aria_level(self.level as usize)
             .aria_label(self.content.clone())
             .text_color(hsla(cx.palette().text))
-            .child(self.content)
+            .child(Tracked::new(self.content, tokens::line::TRACKING_HEADING))
     }
 }
 
