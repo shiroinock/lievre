@@ -1,11 +1,11 @@
 // Screenshots of compare/ (the React side) for every scheme × theme, at 2× like the GPUI capture.
-//   nix develop -c node spikes/gpui/compare/shot.mjs <out dir>
+//   nix develop -c node packages/gpui/gallery/compare/shot.mjs <out dir>
 // Chromium comes from the dev shell ($LIEVRE_CHROMIUM), as in `pnpm run test:layout`.
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { createServer } from '../../../packages/react/node_modules/vite/dist/node/index.js';
-import { chromium } from '../../../packages/react/node_modules/playwright/index.mjs';
+import { createServer } from '../../../react/node_modules/vite/dist/node/index.js';
+import { chromium } from '../../../react/node_modules/playwright/index.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] ?? join(here, '../out'));

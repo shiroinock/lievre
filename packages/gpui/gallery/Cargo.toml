@@ -1,13 +1,14 @@
 [package]
-name = "lievre-gpui-spike"
+name = "lievre-gpui-gallery"
 version = "0.0.0"
-edition = "2024"
+description = "lievre-gpui の見本の窓と、測った結果の書き出し"
+edition.workspace = true
 publish = false
-license = "MIT"
 
 [dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.14" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+lievre-gpui = { path = ".." }
+gpui.workspace = true
+gpui_platform.workspace = true
 
 # Only for --capture: flips this app's own appearance (NSApp.appearance), never the OS setting.
 [target.'cfg(target_os = "macos")'.dependencies]

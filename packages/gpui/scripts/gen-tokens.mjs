@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
-const tokensPath = join(root, '../../packages/tokens/tokens.json');
+const tokensPath = join(root, '../tokens/tokens.json');
 const outPath = join(root, 'src/tokens.rs');
 
 const tokens = JSON.parse(readFileSync(tokensPath, 'utf8'));

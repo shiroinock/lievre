@@ -14,6 +14,8 @@
 | [`@lievre/react`](packages/react)   | `packages/react`  | React の部品、`styles.css`、利用者向けの lint、`llms.txt`                |
 | [`@lievre/tui`](packages/tui)       | `packages/tui`    | 端末（TUI）の部品。Ink 8 で描く。色と字の組を決める中核は Ink に依らない |
 
+GPUI（Zed の UI フレームワーク）の部品は Rust の crate `lievre-gpui` で、[`packages/gpui`](packages/gpui) にあります（pnpm のワークスペースには入れず、Nix と cargo で作ります）。
+
 名前を lievre に改めました（読みはフランス語の lièvre、野うさぎ）。改名の前の名前から移る手順は [MIGRATION.md](MIGRATION.md) にあります。
 
 使い方（別のプロジェクトへの取り込み、lint の設定）は [packages/react/README.md](packages/react/README.md) にあります。AI のコーディングエージェントで使うときは、まず [llms.txt](packages/react/llms.txt) を読ませてください。
@@ -48,6 +50,7 @@ nix run github:shiroinock/lievre -- --dry-run src   # 直す予定のファイ�
 nix run github:shiroinock/lievre -- src             # 書き換える
 nix build github:shiroinock/lievre                  # result/lib/node_modules/@lievre/{tokens,react,tui}
 nix build .#storybook                               # result/ に Storybook（.#demo は概要のデモ）
+nix run github:shiroinock/lievre#gpui               # GPUI の部品の見本の窓（packages/gpui）
 nix fmt                                             # flake.nix を整える
 ```
 
@@ -68,6 +71,7 @@ Nix は依存を `pnpm-lock.yaml` から `fetchPnpmDeps` で取り、その中�
 | `packages/react/lint`           | 使う側のアプリ向けの lint ルール（ESLint・Oxlint・Biome）          |
 | `packages/react/bench/agent`    | エージェント向けのベンチマーク                                     |
 | `packages/tui/src`              | 端末の部品（`core` と `ink`）                                      |
+| `packages/gpui`                 | GPUI の部品（Rust の crate `lievre-gpui`）と見本の窓               |
 | `references`                    | 参考にした81件のピンと一覧ビューア                                 |
 | `docs`                          | 設計の判断と比較の記録                                             |
 | `spikes`                        | 試作（ワークスペースに入れない）                                   |

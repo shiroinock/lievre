@@ -1,17 +1,17 @@
-//! The spike's window: the components on one page and the diff parts on another.
+//! The gallery window: the components on one page and the diff parts on another.
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
     prelude::FluentBuilder, px,
 };
 
-use super::button::{Badge, Button, Size, Tone, Variant};
-use super::diff::{DiffView, Layout, layout_switch};
-use super::tabs::{Tab, Tabs};
-use super::text::{Heading, HeadingLevel, Text, TextSize};
-use super::{ActiveTheme, hsla, mono, sans, sans_palt};
-use crate::core::line;
 use crate::samples;
-use crate::tokens::{radius, space, text, weight};
+use lievre_gpui::core::line;
+use lievre_gpui::tokens::{radius, space, text, weight};
+use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
+use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
+use lievre_gpui::ui::tabs::{Tab, Tabs};
+use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
+use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -20,6 +20,7 @@ pub enum Page {
 }
 
 impl Page {
+    #[cfg(feature = "capture")]
     pub fn name(&self) -> &'static str {
         match self {
             Page::Components => "components",
@@ -62,13 +63,9 @@ impl Gallery {
         }
     }
 
-    /// Scrolls both diffs so the second hunk starts above the top edge: its checkbox and "+"
+    /// Scrolls the diffs so the second hunk starts above the top edge: its checkbox and "+"
     /// are then shown stuck to the top (the sticky behaviour, in a still image).
-    pub fn scroll_into_hunk(&self, cx: &mut App) {
-        let (unified, split) = (self.unified.clone(), self.split.clone());
-        Self::scroll(&[unified, split], cx);
-    }
-
+    #[cfg(feature = "capture")]
     pub fn scroll(views: &[Entity<DiffView>], cx: &mut App) {
         for view in views {
             view.update(cx, |this, _| {
@@ -81,7 +78,7 @@ impl Gallery {
                 drop(state);
                 handle.set_offset(gpui::point(
                     px(0.0),
-                    -px((start as f32 + 2.0) * super::diff::ROW),
+                    -px((start as f32 + 2.0) * lievre_gpui::ui::diff::ROW),
                 ));
             });
         }
@@ -126,13 +123,22 @@ fn components(cx: &App) -> impl IntoElement {
         .w(px(560.0))
         .child(
             panel("見出し", cx)
-                .child(Heading::new(HeadingLevel::Title, "差分を全文で読む"))
-                .child(Heading::new(HeadingLevel::Section, "hunk の溝と見た印"))
-                .child(Heading::new(
-                    HeadingLevel::Subsection,
-                    "1列と左右を切り替える",
-                ))
-                .child(Heading::new(HeadingLevel::Minor, "外観は OS に従う")),
+                .child(
+                    Heading::new("差分を全文で読む")
+                        .level(2)
+                        .size(HeadingSize::Title),
+                )
+                .child(Heading::new("hunk の溝と見た印").level(3))
+                .child(
+                    Heading::new("1列と左右を切り替える")
+                        .level(4)
+                        .size(HeadingSize::Subsection),
+                )
+                .child(
+                    Heading::new("外観は OS に従う")
+                        .level(5)
+                        .size(HeadingSize::Minor),
+                ),
         )
         .child(
             panel("段落", cx)
@@ -283,7 +289,7 @@ impl Render for Gallery {
             .flex()
             .items_center()
             .gap(px(space::S3))
-            .child(Heading::new(HeadingLevel::Section, "lievre · GPUI"))
+            .child(Heading::new("lievre · GPUI").level(1))
             .child(Badge::new(format!("scheme {}", theme.scheme.name)))
             .child(Badge::new(theme.mode.name()));
         let body = match self.page {
@@ -301,10 +307,14 @@ impl Render for Gallery {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .child(Heading::new(HeadingLevel::Minor, title))
+                                .child(Heading::new(title).level(2).size(HeadingSize::Minor))
                                 .child(layout_switch(view.clone(), cx)),
                         )
-                        .child(div().h(px(10.0 * super::diff::ROW + 2.0)).child(view))
+                        .child(
+                            div()
+                                .h(px(10.0 * lievre_gpui::ui::diff::ROW + 2.0))
+                                .child(view),
+                        )
                 };
                 div()
                     .flex()

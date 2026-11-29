@@ -1,5 +1,5 @@
 # Puts the GPUI capture and the React screenshot side by side for docs/gpui-foundation/.
-#   python3 scripts/compose.py out ../../docs/gpui-foundation   (needs Pillow)
+#   python3 scripts/compose.py ../out ../../../docs/gpui-foundation   (needs Pillow)
 # Both are drawn at 2x; the docs keep 1x to stay small.
 import sys
 from pathlib import Path

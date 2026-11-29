@@ -1,6 +1,6 @@
-# GPUI の試作の測定
+# lievre-gpui の測定
 
-`lievre-gpui-spike --report` が書き出したもの。手で直さない。
+`lievre-gpui-gallery --report` が書き出したもの。手で直さない。
 
 ## 書体
 

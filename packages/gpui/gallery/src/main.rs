@@ -1,25 +1,21 @@
-//! lievre on GPUI, a spike. See README.md.
+//! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-spike [--theme system|paper|ink] [--scheme lievre|slate] [--page components|diff]
-//!   lievre-gpui-spike --report               contrast and line-break report (Markdown) to stdout
-//!   lievre-gpui-spike --capture <dir>        PNGs of every page × scheme × theme (feature capture)
-#![allow(dead_code)]
-mod core;
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme lievre|slate] [--page components|diff]
+//!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
+//!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture)
+mod gallery;
 mod report;
 mod samples;
-#[rustfmt::skip] // written by scripts/gen-tokens.mjs
-mod tokens;
-mod ui;
 
 use gpui::{App, AppContext, Bounds, WindowAppearance, WindowBounds, WindowOptions, px, size};
 
-use crate::core::theme::{self, Theme, ThemeSetting};
-use crate::ui::LievreTheme;
-use crate::ui::gallery::{Gallery, Page};
+use crate::gallery::{Gallery, Page};
+use lievre_gpui::core::theme::{self, Theme, ThemeSetting};
+use lievre_gpui::ui::LievreTheme;
 
 struct Args {
     theme: ThemeSetting,
-    scheme: tokens::Scheme,
+    scheme: lievre_gpui::tokens::Scheme,
     page: Page,
     report: bool,
     capture: Option<std::path::PathBuf>,
@@ -28,7 +24,7 @@ struct Args {
 fn args() -> Result<Args, String> {
     let mut out = Args {
         theme: ThemeSetting::System,
-        scheme: tokens::SCHEMES[0],
+        scheme: lievre_gpui::tokens::SCHEMES[0],
         page: Page::Components,
         report: false,
         capture: None,
@@ -107,7 +103,7 @@ fn main() {
         }
     };
     gpui_platform::application().run(move |cx: &mut App| {
-        ui::load_fonts(cx);
+        lievre_gpui::ui::load_fonts(cx);
         let mode = args.theme.resolve(is_dark(cx.window_appearance()));
         cx.set_global(LievreTheme(Theme::new(args.scheme, mode)));
         if args.report {
@@ -144,10 +140,10 @@ mod capture {
 
     use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, point, px, size};
 
-    use crate::core::theme::{Mode, Theme};
-    use crate::tokens::SCHEMES;
-    use crate::ui::LievreTheme;
-    use crate::ui::gallery::{Gallery, Page};
+    use crate::gallery::{Gallery, Page};
+    use lievre_gpui::core::theme::{Mode, Theme};
+    use lievre_gpui::tokens::SCHEMES;
+    use lievre_gpui::ui::LievreTheme;
 
     /// Draws each page offscreen (at -10000, -10000, never focused) and writes what the window
     /// would show with Window::render_to_image. No screen recording permission is needed.
@@ -201,7 +197,7 @@ mod capture {
                 .update(cx, |_, window, _| window.remove_window())
                 .ok();
         }
-        // Only macOS lets the spike flip its own appearance; elsewhere the check is skipped.
+        // Only macOS lets the gallery flip its own appearance; elsewhere the check is skipped.
         if cfg!(target_os = "macos") {
             appearance(dir, cx);
         } else {
@@ -212,7 +208,7 @@ mod capture {
     /// Opens a window that follows the appearance, then flips this app's own appearance
     /// (NSApp.appearance; the OS setting is not touched) and checks the theme follows while open.
     fn appearance(dir: PathBuf, cx: &mut App) {
-        use crate::core::theme::ThemeSetting;
+        use lievre_gpui::core::theme::ThemeSetting;
         let (w, h) = Page::Components.size();
         let bounds = Bounds {
             origin: point(px(-10000.0), px(-10000.0)),

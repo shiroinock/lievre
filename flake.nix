@@ -1,5 +1,5 @@
 {
-  description = "lievre: 日本語の画面のためのデザインシステム（トークン・React の部品・端末の部品）";
+  description = "lievre: 日本語の画面のためのデザインシステム（トークン・React の部品・端末の部品・GPUI の部品）";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -16,9 +16,10 @@
       version = (lib.importJSON ./packages/react/package.json).version;
 
       # Only what `pnpm install` and the builds read, so editing docs or references does not rebuild.
+      # packages/gpui (Rust) has its own source set in packages/gpui/package.nix.
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.unions [
+        fileset = lib.fileset.difference (lib.fileset.unions [
           ./package.json
           ./pnpm-lock.yaml
           ./pnpm-workspace.yaml
@@ -26,7 +27,7 @@
           ./MIGRATION.md
           ./logo
           ./packages
-        ];
+        ]) ./packages/gpui;
       };
 
       # One set of node_modules (from pnpm-lock.yaml) for every package below.
@@ -117,6 +118,8 @@
           };
           demo = site "demo" "build:demo" "dist";
           storybook = site "storybook" "build:storybook" "dist/storybook";
+          # lievre-gpui and its gallery (packages/gpui). Building it runs `cargo test`.
+          gpui = pkgs.callPackage ./packages/gpui/package.nix { };
         }
       );
 
@@ -125,6 +128,11 @@
           type = "app";
           program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           meta.description = "改名の前の名前を lievre の名前に書き換える（MIGRATION.md）";
+        };
+        gpui = {
+          type = "app";
+          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.gpui;
+          meta.description = "lievre の部品を GPUI で描いた見本の窓";
         };
       });
 
@@ -161,12 +169,57 @@
               done
             '';
           };
+          # cargo and rustc for packages/gpui, with the fonts at LIEVRE_FONT_DIR.
+          gpui =
+            let
+              gpui = self.packages.${pkgs.stdenv.hostPlatform.system}.gpui;
+            in
+            pkgs.mkShell {
+              inputsFrom = [ gpui ];
+              packages = with pkgs; [
+                cargo
+                rustc
+                rustfmt
+                clippy
+                rust-analyzer
+                nodejs_24
+              ];
+              LIEVRE_FONT_DIR = gpui.fonts;
+            };
         }
       );
 
-      checks = forAllSystems (pkgs: {
-        default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      });
+      checks = forAllSystems (
+        pkgs:
+        let
+          packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+        in
+        {
+          default = packages.default;
+          # Building lievre-gpui runs `cargo test --workspace` (packages/gpui/package.nix).
+          gpui = packages.gpui;
+          # packages/gpui/src/tokens.rs must match packages/tokens/tokens.json, schemes/ and proposed/.
+          gpui-tokens =
+            pkgs.runCommand "lievre-gpui-tokens"
+              {
+                nativeBuildInputs = [ pkgs.nodejs_24 ];
+                src = lib.fileset.toSource {
+                  root = ./packages;
+                  fileset = lib.fileset.unions [
+                    ./packages/tokens/tokens.json
+                    ./packages/gpui/scripts/gen-tokens.mjs
+                    ./packages/gpui/schemes
+                    ./packages/gpui/proposed
+                    ./packages/gpui/src/tokens.rs
+                  ];
+                };
+              }
+              ''
+                node $src/gpui/scripts/gen-tokens.mjs --check
+                touch $out
+              '';
+        }
+      );
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
     };
