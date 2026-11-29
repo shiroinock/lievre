@@ -103,5 +103,5 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 ## 見本の窓の引数
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
-- `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（下の「配色を読む」）。
+- `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
 - `--page components|diff`：見本のページ。

@@ -429,16 +429,16 @@ export function buildRust(
   push('    ];');
   push();
   const strs = (list) => `&[${list.map((l) => JSON.stringify(l)).join(', ')}]`;
-  push(
-    '    /// The files of packages/tokens/fixtures/shape/ as written, and what reading them must give:',
-  );
-  push('    /// (file, text, errors, warnings).');
   push("    /// The built-in schemes' files as written (schemes/*.json): (file, text).");
   push('    pub const SCHEME_FILES: &[(&str, &str)] = &[');
   for (const { file, text } of schemeFiles)
     push(`        (${JSON.stringify(file)}, ${JSON.stringify(text)}),`);
   push('    ];');
   push();
+  push(
+    '    /// The files of packages/tokens/fixtures/shape/ as written, and what reading them must give:',
+  );
+  push('    /// (file, text, errors, warnings).');
   push('    pub const SHAPES: &[(&str, &str, &[&str], &[&str])] = &[');
   for (const { file, text } of shapes.files) {
     const want = shapes.expected.files[file];

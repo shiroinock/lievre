@@ -36,7 +36,8 @@
     "info-soft": "#e5ebfb",
     "overlay": "#0c111666",
     "focus": "var(--lv-accent)",
-    "old-token": "#000000"
+    "old-token": "#000000",
+    "diff-filler": "#e9ebec"
   },
   "ink": {
     "bg": "#0c1116",
@@ -71,6 +72,7 @@
     "info": "#a0b9ff",
     "info-soft": "#1b2a5d",
     "overlay": "#03060999",
-    "a-typo": "#ffffff"
+    "a-typo": "#ffffff",
+    "diff-filler": "var(--lv-surface-sunken)"
   }
 }

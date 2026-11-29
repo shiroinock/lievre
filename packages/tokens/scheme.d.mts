@@ -27,7 +27,10 @@ export function checkScheme(scheme: Scheme): {
   failures: { line: string; rule: string }[];
 };
 export const NAMES: string[];
-export function readScheme(json: unknown): {
+export function readScheme(
+  json: unknown,
+  options?: { proposed?: string[] },
+): {
   scheme?: Scheme & { title: string };
   errors: string[];
   warnings: string[];

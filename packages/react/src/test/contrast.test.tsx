@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import tokens from '@lievre/tokens/tokens.json';
 import { failureLine, LIEVRE, measure, readScheme, RULES } from '@lievre/tokens/scheme';
 import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { KASURE_FLOOR, SURFACE_MAX, WEAR_CONFIG } from '../wear/params.mjs';
 import {
   heldOutline,
@@ -19,14 +20,14 @@ const themeTokens = (theme: (typeof themes)[number]) => tokensFor(tokens, theme)
 // limits are contrast-rules.json (docs/color-scheme.md 2.1), the same list lievre-gpui and the
 // scheme check read; add a pair there, not here. Wear stays on the default scheme only.
 // Every scheme: the default (tokens.json) and the ones shipped in @lievre/tokens' schemes/.
-const SCHEMES_DIR = '../tokens/schemes';
+const SCHEMES_DIR = join(import.meta.dirname, '../../../tokens/schemes');
 const schemes = [
   LIEVRE,
   ...readdirSync(SCHEMES_DIR)
     .filter((file) => file.endsWith('.json'))
     .sort()
     .map((file) => {
-      const read = readScheme(JSON.parse(readFileSync(`${SCHEMES_DIR}/${file}`, 'utf8')));
+      const read = readScheme(JSON.parse(readFileSync(join(SCHEMES_DIR, file), 'utf8')));
       if (!read.scheme) throw new Error(`${file}: ${read.errors.join(' / ')}`);
       return read.scheme;
     }),

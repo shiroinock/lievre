@@ -224,6 +224,7 @@ pub fn read_value(json: &Value) -> Result<Read, Vec<String>> {
         }
     }
     if !filled.is_empty() {
+        filled.sort_by_key(|n| COLOR_NAMES.iter().position(|c| c == n));
         warnings.push(format!(
             "配色 {label}：{} を既定で補った",
             filled.join("・")
@@ -301,14 +302,20 @@ pub fn is_path(value: &str) -> bool {
 /// `$XDG_DATA_DIRS` (`/usr/local/share:/usr/share` when unset). The built-in schemes come last.
 pub fn search_paths(name: &str, env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let set = |key: &str| env(key).filter(|v| !v.is_empty());
+    // The XDG spec ignores a relative path.
+    let absolute = |v: &String| Path::new(v).is_absolute();
     let mut dirs = Vec::new();
-    match (set("XDG_CONFIG_HOME"), set("HOME")) {
+    match (set("XDG_CONFIG_HOME").filter(absolute), set("HOME")) {
         (Some(config), _) => dirs.push(PathBuf::from(config)),
         (None, Some(home)) => dirs.push(Path::new(&home).join(".config")),
         (None, None) => {}
     }
     let data = set("XDG_DATA_DIRS").unwrap_or_else(|| String::from("/usr/local/share:/usr/share"));
-    dirs.extend(data.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
+    dirs.extend(
+        data.split(':')
+            .filter(|d| Path::new(d).is_absolute())
+            .map(PathBuf::from),
+    );
     dirs.into_iter()
         .map(|dir| {
             dir.join("lievre")
@@ -358,7 +365,7 @@ pub fn choose_with(
 ) -> Scheme {
     let asked = env(ENV)
         .filter(|v| !v.is_empty())
-        .or_else(|| setting.map(String::from));
+        .or_else(|| setting.filter(|v| !v.is_empty()).map(String::from));
     let Some(asked) = asked else {
         return tokens::LIEVRE;
     };
@@ -444,7 +451,8 @@ mod tests {
     fn looks_in_the_config_then_the_data_dirs() {
         let env = |key: &str| match key {
             "HOME" => Some(String::from("/home/a")),
-            "XDG_DATA_DIRS" => Some(String::from("/nix/profile/share::/usr/share")),
+            "XDG_CONFIG_HOME" => Some(String::from("relative/config")),
+            "XDG_DATA_DIRS" => Some(String::from("/nix/profile/share::share:/usr/share")),
             _ => None,
         };
         assert_eq!(
@@ -492,6 +500,10 @@ mod tests {
         assert_eq!(scheme.name, "slate");
         assert_eq!(
             choose_with(None, &no_env, &mut |l| lines.push(l)),
+            tokens::LIEVRE
+        );
+        assert_eq!(
+            choose_with(Some(""), &no_env, &mut |l| lines.push(l)),
             tokens::LIEVRE
         );
         assert!(lines.is_empty());

@@ -135,8 +135,13 @@ const shown = (v) => (v === undefined ? 'なし' : JSON.stringify(v));
  * shape errors (the scheme is not used); otherwise `scheme` has every color, those left out filled
  * from the default, and `warnings` say what was filled and which names were ignored. lievre-gpui's
  * core::schemes gives the same lines (fixtures/shape/expected.json).
+ *
+ * `proposed` names colors a renderer has before they are in tokens.css (lievre-gpui's
+ * proposed/tokens.json): they are read and checked like the others, but not filled or reported
+ * when left out, the same as lievre-gpui does.
  */
-export function readScheme(json) {
+export function readScheme(json, { proposed = [] } = {}) {
+  const known = [...NAMES, ...proposed.filter((n) => !NAMES.includes(n))];
   if (!isTable(json)) return { errors: ['配色の JSON が表でない'], warnings: [] };
   const errors = [];
   const warnings = [];
@@ -154,10 +159,11 @@ export function readScheme(json) {
       errors.push(`${mode} ${given === undefined ? 'がない' : 'が表でない'}`);
       continue;
     }
-    for (const name of Object.keys(given)) if (!NAMES.includes(name)) unknown.add(name);
+    for (const name of Object.keys(given)) if (!known.includes(name)) unknown.add(name);
     const set = {};
-    for (const name of NAMES) {
+    for (const name of known) {
       if (!(name in given)) {
+        if (!NAMES.includes(name)) continue;
         filled.add(name);
         set[name] = LIEVRE[mode][name];
         continue;
@@ -168,7 +174,7 @@ export function readScheme(json) {
         continue;
       }
       const alias = ALIAS.exec(value)?.[1];
-      if (alias !== undefined && !NAMES.includes(alias))
+      if (alias !== undefined && !known.includes(alias))
         errors.push(`${mode} ${name} の別名の先 ${alias} は lievre のトークンにない`);
       else if (alias === undefined && !(TRANSLUCENT.has(name) ? HEX : OPAQUE).test(value))
         errors.push(
@@ -178,13 +184,13 @@ export function readScheme(json) {
     }
     // Where each alias ends, once every name has a value: a loop, or a solid color that ends on a
     // translucent one (text pointing at overlay), is an error.
-    for (const name of NAMES) {
+    for (const name of known) {
       const alias = ALIAS.exec(set[name] ?? '')?.[1];
-      if (alias === undefined || !NAMES.includes(alias)) continue;
+      if (alias === undefined || !known.includes(alias)) continue;
       const chain = [name];
       let end = set[name];
       for (let next = alias; next !== undefined; next = ALIAS.exec(end)?.[1]) {
-        if (chain.includes(next) || !NAMES.includes(next)) break;
+        if (chain.includes(next) || !known.includes(next)) break;
         chain.push(next);
         end = set[next] ?? '';
       }

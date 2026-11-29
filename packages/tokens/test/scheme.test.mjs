@@ -10,6 +10,8 @@ import { checkScheme, LIEVRE, over, ratio, readScheme, refusal, RULES } from '..
 const tokens = JSON.parse(readFileSync(new URL('../tokens.json', import.meta.url), 'utf8'));
 const { samples, expected } = readContrastInputs();
 const schemes = [LIEVRE, ...readGpuiInputs().schemes, ...samples];
+// lievre-gpui's proposed colors, which it reads from a scheme like the others.
+const proposed = Object.keys(readGpuiInputs().proposed.paper);
 
 test('every sample gives what expected.json lists', () => {
   for (const scheme of schemes) {
@@ -63,7 +65,7 @@ test('every shape sample reads as fixtures/shape/expected.json lists', () => {
   const { files, expected: want } = readContrastInputs().shapes;
   assert.deepEqual(files.map((f) => f.file).sort(), Object.keys(want.files).sort());
   for (const { file, text } of files) {
-    const { scheme, errors, warnings } = readScheme(JSON.parse(text));
+    const { scheme, errors, warnings } = readScheme(JSON.parse(text), { proposed });
     assert.deepEqual(errors, want.files[file].errors, file);
     if (!errors.length) {
       assert.deepEqual(warnings, want.files[file].warnings, file);
@@ -74,7 +76,7 @@ test('every shape sample reads as fixtures/shape/expected.json lists', () => {
 
 test('the built-in schemes read without a warning, and pass', () => {
   for (const { file, text } of readGpuiInputs().files) {
-    const { scheme, errors, warnings } = readScheme(JSON.parse(text));
+    const { scheme, errors, warnings } = readScheme(JSON.parse(text), { proposed });
     assert.deepEqual([errors, warnings], [[], []], file);
     assert.deepEqual(checkScheme(scheme).failures, [], file);
   }
