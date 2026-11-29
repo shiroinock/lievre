@@ -49,7 +49,7 @@ impl ThemeSetting {
 }
 
 /// Everything a component reads to draw itself.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub scheme: Scheme,
     pub mode: Mode,
@@ -78,7 +78,7 @@ impl Theme {
 /// A built-in scheme by name. Reading `$XDG_CONFIG_HOME/lievre/schemes/<name>.json` comes after
 /// #74 is merged; until then only the schemes compiled in from schemes/*.json are known.
 pub fn scheme(name: &str) -> Option<Scheme> {
-    tokens::SCHEMES.iter().copied().find(|s| s.name == name)
+    tokens::SCHEMES.iter().find(|s| s.name == name).cloned()
 }
 
 #[cfg(test)]
@@ -90,6 +90,18 @@ mod tests {
         assert_eq!(ThemeSetting::System.resolve(true), Mode::Ink);
         assert_eq!(ThemeSetting::System.resolve(false), Mode::Paper);
         assert_eq!(ThemeSetting::Fixed(Mode::Paper).resolve(true), Mode::Paper);
+    }
+
+    #[test]
+    fn a_scheme_made_at_run_time_drops_in() {
+        // What a scheme read from JSON (#74) will do: nothing in Theme is tied to the built-ins.
+        let mut mine = tokens::LIEVRE.clone();
+        mine.name = String::from("mine").into();
+        mine.paper.accent = crate::core::color::Color::rgba(0x123456ff);
+        let theme = Theme::new(mine.clone(), Mode::Paper);
+        assert_eq!(theme.palette().accent, mine.paper.accent);
+        assert_eq!(theme.scheme.name, "mine");
+        assert!(scheme("mine").is_none());
     }
 
     #[test]

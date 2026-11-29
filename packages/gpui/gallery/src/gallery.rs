@@ -283,7 +283,7 @@ fn status_bar(cx: &App) -> impl IntoElement {
 
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = *cx.theme();
+        let theme = cx.theme().clone();
         let p = theme.palette();
         let header = div()
             .flex()

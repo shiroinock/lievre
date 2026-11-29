@@ -84,7 +84,7 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = *cx.theme();
+        let theme = cx.theme();
         let p = theme.palette();
         let (height, pad_x, font_size) = match self.size {
             Size::Md => (

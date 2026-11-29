@@ -10,18 +10,17 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 
 このフォルダが Cargo のワークスペースで、crate が2つあります。
 
-| 場所                     | 内容                                                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/tokens.rs`          | 書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 34 個と案の 3 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き |
-| `src/core/`              | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形        |
-| `src/ui/`                | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Text・Heading・Tabs と、差分の行・hunk の溝・1列｜左右の切り替え）                        |
-| `scripts/gen-tokens.mjs` | `packages/tokens/tokens.json` と `schemes/*.json`・`proposed/tokens.json` から `src/tokens.rs` を書き出す（`--check` で古いかを見る）                             |
-| `schemes/slate.json`     | lievre#74 のブランチの配色 slate を写したもの                                                                                                                     |
-| `proposed/tokens.json`   | tokens.json に足す案（差分の語の強調・左右の空の行の地）                                                                                                          |
-| `fonts.json`             | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                           |
-| `gallery/`               | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）      |
-| `gallery/compare/`       | React 版の同じ部品のページ（`@lievre/react` をソースから描く）と、その画面を撮る `shot.mjs`                                                                       |
-| `gallery/scripts/`       | GPUI と React の画面を左右に並べて `docs/gpui-foundation/` に書く `compose.py`                                                                                    |
+| 場所                   | 内容                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 34 個と案の 3 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き |
+| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形                            |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Text・Heading・Tabs と、差分の行・hunk の溝・1列｜左右の切り替え）                                            |
+| `schemes/slate.json`   | lievre#74 のブランチの配色 slate を写したもの。足りない色は既定から補う                                                                                                               |
+| `proposed/tokens.json` | tokens.json に足す案（差分の語の強調・左右の空の行の地）                                                                                                                              |
+| `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                               |
+| `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                          |
+| `gallery/compare/`     | React 版の同じ部品のページ（`@lievre/react` をソースから描く）と、その画面を撮る `shot.mjs`                                                                                           |
+| `gallery/scripts/`     | GPUI と React の画面を左右に並べて `docs/gpui-foundation/` に書く `compose.py`                                                                                                        |
 
 見本の窓と測りの道具は、部品を見て確かめるためのもので、crate の利用者には要りません。部品の crate に混ぜず、`gallery/` の別の crate にしました。
 
@@ -34,7 +33,7 @@ use lievre_gpui::ui::{LievreTheme, button::Button, text::{Heading, HeadingSize}}
 
 // 根で一度だけ（React の LievreProvider に当たる）。配色は値で渡す。
 lievre_gpui::ui::load_fonts(cx);
-cx.set_global(LievreTheme(Theme::new(SCHEMES[0], Mode::Paper)));
+cx.set_global(LievreTheme(Theme::new(SCHEMES[0].clone(), Mode::Paper)));
 
 // 部品はテーマから色を引く。見出しの段（level）と大きさ（size）は別に選ぶ。
 Heading::new("差分を全文で読む").level(1).size(HeadingSize::Title);
@@ -49,7 +48,7 @@ Button::new("send", "送る");
 nix run github:shiroinock/lievre#gpui                       # 見本の窓（OS の外観に従う）
 nix run .#gpui -- --theme ink --scheme slate --page diff     # リポジトリの直下で
 nix build .#gpui                                             # 中で cargo test --workspace も流れる
-nix flake check                                              # gpui-tokens が src/tokens.rs の書き出し忘れを見る
+pnpm run tokens                                              # tokens.css・schemes/・proposed/ を変えたら（tokens.json と src/tokens.rs）
 ```
 
 手元で cargo を使うとき（このフォルダで）：
@@ -59,7 +58,6 @@ nix develop ../..#gpui                                        # cargo・rustc・
 cargo test --workspace                                        # 中核と部品の試験
 cargo run -p lievre-gpui-gallery -- --report > gallery/report.md
 cargo run -p lievre-gpui-gallery --features capture -- --capture gallery/out
-node scripts/gen-tokens.mjs                                   # tokens.json を変えたら
 ```
 
 `nix develop ../..#gpui` を使わないときは、`scripts/fetch-fonts.sh` で `fonts/` に書体を取ります。

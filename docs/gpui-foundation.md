@@ -20,9 +20,10 @@ lievre のデザイン言語を、GPUI（Zed の UI フレームワーク）で�
 ## 1. 作り
 
 ```text
-packages/tokens/tokens.json ─┐
-packages/gpui/schemes/*.json ┼─ scripts/gen-tokens.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
-packages/gpui/proposed/*.json ┘                               │
+packages/tokens/tokens.json ───┐
+packages/gpui/schemes/*.json ──┼─ packages/tokens/scripts/build-rust.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
+packages/gpui/proposed/*.json ─┘                                              │
+                                                             ┌────────────────┘
                                                              ▼
                           src/core（gpui に依らない）：色とコントラスト、行の高さ、テーマ、禁則、差分の形
                                                              │
@@ -30,9 +31,9 @@ packages/gpui/proposed/*.json ┘                               │
                           src/ui（gpui）：テーマの global、書体、部品、見本の窓
 ```
 
-- **トークンは手で写さない。** `scripts/gen-tokens.mjs` が tokens.json を読み、色の 34 個を `Palette` の欄に、字の大きさ・太さ・行の高さの倍率・余白・角・密度（comfortable / compact）・文字の設定（standard / interface）・動きを定数に書き出します。`var(--lv-…)` の別名は同じテーマの中で引き直します。書き出し忘れは `nix flake check` の `tokens` が止めます。
+- **トークンは手で写さない。** `pnpm run tokens` が tokens.json と一緒に書き出します（`packages/tokens/scripts/build-rust.mjs`。試作のあいだは `scripts/gen-tokens.mjs`）。tokens.json を読み、色の 34 個を `Palette` の欄に、字の大きさ・太さ・行の高さの倍率・余白・角・密度（comfortable / compact）・文字の設定（standard / interface）・動きを定数に書き出します。`var(--lv-…)` の別名は同じテーマの中で引き直します。書き出し忘れは `pnpm test`（`packages/tokens/test/tokens.test.mjs`）が止めるので、リポジトリの CI で気付けます。
 - **中核は描画に依らない。** @lievre/tui の `src/core` と同じく、色・コントラスト・4px の格子の行の高さ・テーマ・禁則・差分の形を `src/core` に置き、gpui を import しません。`cargo test` は窓を開かずにこの層を確かめます。
-- **配色は値で渡す。** `Theme { scheme: Scheme, mode: Mode, density, typography }` を gpui の global に置き、部品はそこから色を引きます。部品は既定の配色を決め打ちしないので、JSON から読んだ配色（lievre#74 のあと）もそのまま入ります。
+- **配色は値で渡す。** `Theme { scheme: Scheme, mode: Mode, density, typography }` を gpui の global に置き、`Scheme` の名前は `Cow<'static, str>` なので、書き出した `LIEVRE`・`SLATE` のほか、実行時に作った配色も同じ型で入ります。部品はそこから色を引きます。部品は既定の配色を決め打ちしないので、JSON から読んだ配色（lievre#74 のあと）もそのまま入ります。
 - **Provider の代わり。** React の `LievreProvider` に当たるのは、根で置く `LievreTheme` の global です。入れ子の Provider（一部だけテーマを替える）は、まだ作っていません。
 
 ## 2. 日本語の組版
@@ -125,7 +126,7 @@ packages/gpui/proposed/*.json ┘                               │
 確かめたこと（aarch64-darwin）：
 
 - `nix build .#gpui` が通った（ビルドの中で `cargo test --workspace` の 20 件も流れる）。ビルドのログに `xcrun`・`metal` は無い（`gpui-pre-platform` の `runtime_shaders`）。
-- `nix flake check` が通った（`gpui-tokens` が `src/tokens.rs` の書き出し忘れを見る）。x86_64-linux・aarch64-linux は `nix flake check --all-systems --no-build` で評価まで通した。
+- `nix flake check` が通った。x86_64-linux・aarch64-linux は `nix flake check --all-systems --no-build` で評価まで通した。
 - **sandbox ありでは確かめていない。** 手元の nix は `sandbox = false` で、`--option sandbox true` は信頼されたユーザーでないため無視された（`ignoring the client-specified setting 'sandbox'`）。hunk-review の試しでは sandbox ありで通ったと引き継いでいるが、この flake では見ていない。正式にするときに CI（macOS のランナー）で確かめる。
 - 書体は lievre-fonts の公開のリリースから `fetchurl` で取り（`fonts.json` のハッシュで固定）、`wrapProgram --set-default LIEVRE_FONT_DIR` で渡す。ビルドの中でネットワークに出ない。
 - 実行ファイルは 9.4MB（リリースビルド）。`/usr/local`・`/opt/homebrew` を指さない。
@@ -153,7 +154,7 @@ packages/gpui/proposed/*.json ┘                               │
 ## 11. 正式にするなら
 
 1. **置き場所**（済み）：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。見本の窓と測りの道具は、別の crate `lievre-gpui-gallery`（`packages/gpui/gallery`）にした。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
-2. **トークン**：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
+2. **トークン**（済み）：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
 3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の案のトークン（9節）は tokens.css に移す。
 4. **配置の検査**：`painted_quads()` と字の位置から、上下左右の中央・4px の格子を測る試験を作る（React 版の `test:layout` に当たるもの）。
 5. **組版の自前**：字間を出す要素を作る。約物の詰めは、Lievre Sans に `chws` を入れられるかを lievre-fonts で見て、入れば自前をやめる。`Lievre Wide Marks` をデスクトップでも配るか決める。

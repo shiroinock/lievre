@@ -24,7 +24,7 @@ struct Args {
 fn args() -> Result<Args, String> {
     let mut out = Args {
         theme: ThemeSetting::System,
-        scheme: lievre_gpui::tokens::SCHEMES[0],
+        scheme: lievre_gpui::tokens::SCHEMES[0].clone(),
         page: Page::Components,
         report: false,
         capture: None,
@@ -166,7 +166,7 @@ mod capture {
                 .expect("窓を開けない");
             for scheme in SCHEMES {
                 for mode in [Mode::Paper, Mode::Ink] {
-                    cx.set_global(LievreTheme(Theme::new(*scheme, mode)));
+                    cx.set_global(LievreTheme(Theme::new(scheme.clone(), mode)));
                     let any = handle.into();
                     // Lay out once so the list knows its size, then scroll and draw again.
                     cx.update_window(any, |_, window, cx| window.draw(cx).clear(cx))
@@ -222,7 +222,7 @@ mod capture {
         };
         let start = crate::is_dark(cx.window_appearance());
         cx.set_global(LievreTheme(Theme::new(
-            SCHEMES[0],
+            SCHEMES[0].clone(),
             ThemeSetting::System.resolve(start),
         )));
         let handle = cx
