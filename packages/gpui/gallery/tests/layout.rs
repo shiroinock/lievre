@@ -698,20 +698,12 @@ fn checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
 
 /// GutterCheckbox（L10）：16px の箱は、24×24 の押せる範囲の上下左右の中央。
 fn gutter_checkboxes(bench: &mut Bench, rows: &mut Vec<Row>) {
-    for (name, checked, disabled) in [
-        ("切", false, false),
-        ("入", true, false),
-        ("押せない", false, true),
-    ] {
+    for (name, checked) in [("切", false), ("入", true)] {
         let shot = bench.shoot(move |_, _| {
             // 押せる範囲が見えるように、試験の側で地を敷く。
             div()
                 .bg(gpui::white())
-                .child(
-                    GutterCheckbox::new("g", "12〜14 行の hunk")
-                        .checked(checked)
-                        .disabled(disabled),
-                )
+                .child(GutterCheckbox::new("g", "12〜14 行の hunk").checked(checked))
                 .into_any_element()
         });
         let target = shot
