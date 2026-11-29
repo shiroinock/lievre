@@ -9,7 +9,7 @@
     "check": "node test/behavior.mjs"
   },
   "dependencies": {
-    "@ariakit/react": "0.4.43",
+    "@ariakit/react": "0.4.44",
     "@floating-ui/react-dom": "2.1.9",
     "@internationalized/date": "3.12.4",
     "downshift": "9.5.0",

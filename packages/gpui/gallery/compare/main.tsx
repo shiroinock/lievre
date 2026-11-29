@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Badge, Button, Checkbox, Heading, Kbd, LievreProvider, Tabs, Text } from '@lievre/react';
 import '@lievre/react-styles/fonts.css';
 import '@lievre/react-styles/lievre.css';
-import slate from '../../schemes/slate.json';
+import slate from '../../../tokens/schemes/slate.json';
 import samples from './samples.json';
 
 const params = new URLSearchParams(location.search);

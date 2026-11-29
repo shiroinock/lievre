@@ -29,6 +29,8 @@ tree-sitter-typescript = { version = "0.23.2", optional = true }
 tree-sitter-ruby = { version = "0.23.1", optional = true }
 # Cells of a wide character (two for 日), so a tab reaches the same stop as in an editor.
 unicode-width = "0.2.3"
+# Reads color scheme files at run time (core::schemes). Already in the tree through gpui.
+serde_json = "1.0.154"
 
 [features]
 default = []

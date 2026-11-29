@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import tokens from '@lievre/tokens/tokens.json';
-import { failureLine, LIEVRE, measure, RULES } from '@lievre/tokens/scheme';
-import { readFileSync } from 'node:fs';
+import { failureLine, LIEVRE, measure, readScheme, RULES } from '@lievre/tokens/scheme';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { KASURE_FLOOR, SURFACE_MAX, WEAR_CONFIG } from '../wear/params.mjs';
 import {
   heldOutline,
@@ -17,15 +18,31 @@ const themeTokens = (theme: (typeof themes)[number]) => tokensFor(tokens, theme)
 
 // tokens.json is kept in step with tokens.css by the test in @lievre/tokens. The pairs and their
 // limits are contrast-rules.json (docs/color-scheme.md 2.1), the same list lievre-gpui and the
-// scheme check read; add a pair there, not here.
+// scheme check read; add a pair there, not here. Wear stays on the default scheme only.
+// Every scheme: the default (tokens.json) and the ones shipped in @lievre/tokens' schemes/.
+const SCHEMES_DIR = join(import.meta.dirname, '../../../tokens/schemes');
+const schemes = [
+  LIEVRE,
+  ...readdirSync(SCHEMES_DIR)
+    .filter((file) => file.endsWith('.json'))
+    .sort()
+    .map((file) => {
+      const read = readScheme(JSON.parse(readFileSync(join(SCHEMES_DIR, file), 'utf8')));
+      if (!read.scheme) throw new Error(`${file}: ${read.errors.join(' / ')}`);
+      return read.scheme;
+    }),
+];
 describe('Semantic color contrast', () => {
-  for (const m of measure(LIEVRE)) {
-    const limit = m.max !== undefined ? `≤${m.max}` : m.above !== undefined ? `>${m.above}` : m.min;
-    it(`${m.mode}: ${m.fg} / ${m.bg} keeps ${limit}:1（${m.rule}）`, () => {
-      expect(m.ok, failureLine(m)).toBe(true);
-    });
-  }
-  it('measures every pair of contrast-rules.json in both themes', () => {
+  for (const scheme of schemes)
+    for (const m of measure(scheme)) {
+      const limit =
+        m.max !== undefined ? `≤${m.max}` : m.above !== undefined ? `>${m.above}` : m.min;
+      it(`${scheme.name} ${m.mode}: ${m.fg} / ${m.bg} keeps ${limit}:1（${m.rule}）`, () => {
+        expect(m.ok, failureLine(m)).toBe(true);
+      });
+    }
+  it('measures every pair of contrast-rules.json in both themes, for slate too', () => {
+    expect(schemes.map((s) => s.name)).toContain('slate');
     expect(measure(LIEVRE).length).toBe(
       RULES.reduce((n, r) => n + (r.modes?.length ?? themes.length), 0),
     );
