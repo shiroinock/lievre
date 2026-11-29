@@ -6,7 +6,8 @@
 //!
 //! The caller hands it a [`FileDiff`] (hunk-review builds one from `git diff -U3`); it never
 //! diffs the files itself. The hunk gutter (L2) with the "viewed" checkbox is optional
-//! ([`UnifiedDiff::show_hunks`]), off by default.
+//! ([`UnifiedDiff::show_hunks`]), off by default. The keys (copy, select all) are CodeView's:
+//! call [`super::code_view::init`] once at startup.
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -184,10 +185,13 @@ impl UnifiedDiff {
                     if row.text.len() > limit {
                         return Vec::new();
                     }
-                    let line = match row.kind {
-                        Kind::Del => row.old.and_then(|n| base.get(n as usize - 1)),
-                        _ => row.new.and_then(|n| head.get(n as usize - 1)),
+                    let (side, n) = match row.kind {
+                        Kind::Del => (base, row.old),
+                        _ => (head, row.new),
                     };
+                    let line = n
+                        .and_then(|n| (n as usize).checked_sub(1))
+                        .and_then(|i| side.get(i));
                     line.map_or_else(Vec::new, |spans| {
                         spans
                             .iter()
