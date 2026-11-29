@@ -26,6 +26,7 @@ use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
 use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
+use lievre_gpui::ui::file_list::{FileListGroup, FileListItem};
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
@@ -1125,6 +1126,268 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// ファイルの行（L5）：高さは操作の高さ（comfortable 40px・compact 32px）、名前は左から
+/// 高さの 0.4 倍、進みは右から同じだけ。名前の字面の枠は行の上下の中央。グループの見出しの字は、
+/// 行の名前と同じ左に並ぶ。押すと口が呼ばれる。
+/// 多いタブ：並びの幅に入らないタブは横に流れ、選んだタブ（の下の線）は並びの幅の中に見える。
+fn tabs_overflow(bench: &mut Bench, rows: &mut Vec<Row>) {
+    const WIDTH: f32 = 320.0;
+    for selected in [17, 0, 9] {
+        let shot = bench.shoot(move |_, _| {
+            div()
+                .w(px(WIDTH))
+                .child(Tabs::new(
+                    "many",
+                    (1..=18)
+                        .map(|i| Tab::new(format!("file{i}.rb")).progress("0/2"))
+                        .collect(),
+                    selected,
+                ))
+                .into_any_element()
+        });
+        // 描くのは並びの中だけ（はみ出したタブは切る）なので、選んだタブの線は1本。
+        let bars: Vec<Quad> = shot
+            .quads
+            .iter()
+            .copied()
+            .filter(|q| q.bounds.size.height == 2.0)
+            .collect();
+        let line = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| q.bounds.size.height == 1.0)
+            .expect("並びの下の線");
+        let left = line.bounds.origin.x;
+        let right = left + line.bounds.size.width;
+        let mut problems = Vec::new();
+        if (line.bounds.size.width - WIDTH).abs() > 0.5 {
+            problems.push(format!(
+                "並びの幅 {}px が {WIDTH}px でない（はみ出している）",
+                line.bounds.size.width
+            ));
+        }
+        match bars[..] {
+            [bar] => {
+                let (a, b) = (
+                    bar.bounds.origin.x,
+                    bar.bounds.origin.x + bar.bounds.size.width,
+                );
+                if a < left - 0.5 || b > right + 0.5 {
+                    problems.push(format!(
+                        "選んだタブの線 {a:.1}〜{b:.1}px が並び {left:.1}〜{right:.1}px の外"
+                    ));
+                }
+            }
+            _ => problems.push(format!("選んだタブの線が1本でない（{bars:?}）")),
+        }
+        rows.push(Row {
+            name: format!("Tabs 18 個の {} 番目を選ぶ", selected + 1),
+            height: 0.0,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+    }
+}
+
+fn file_list_items(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (density_name, density) in [
+        ("comfortable", tokens::COMFORTABLE),
+        ("compact", tokens::COMPACT),
+    ] {
+        bench.set_theme(density);
+        let pressed: Rc<RefCell<usize>> = Rc::default();
+        let shot = bench.shoot({
+            let pressed = pressed.clone();
+            move |_, _| {
+                let pressed = pressed.clone();
+                div()
+                    .w(px(320.0))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .bg(gpui::white())
+                            .child(FileListGroup::new("g", "差分").count(2)),
+                    )
+                    .child(
+                        FileListItem::new("f", "見た印.rb")
+                            .directory("app/models")
+                            .progress("1/3")
+                            .selected(true)
+                            .on_click(move |_, _, _| *pressed.borrow_mut() += 1),
+                    )
+                    .into_any_element()
+            }
+        });
+        let pad = density.control_padding[1];
+        let height = density.control_height;
+        // 選んだ行の地の四角（幅 320、高さが操作の高さ）。
+        let item = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| {
+                q.bounds.size.width == 320.0
+                    && q.bounds.size.height == height
+                    && q.bounds.origin.y > 20.0
+            })
+            .unwrap_or_else(|| panic!("{density_name}：ファイルの行の地（{:?}）", shot.quads));
+        let b = item.bounds;
+        let in_item: Vec<Line> = shot
+            .lines
+            .iter()
+            .copied()
+            .filter(|l| l.underline > b.origin.y && l.underline < b.origin.y + b.size.height)
+            .collect();
+        let name = in_item
+            .iter()
+            .copied()
+            .min_by(|a, c| a.left.total_cmp(&c.left))
+            .expect("名前の字");
+        let progress = in_item
+            .iter()
+            .copied()
+            .max_by(|a, c| a.right.total_cmp(&c.right))
+            .expect("進みの字");
+        let (descent, _) = bench.shape("見た印.rb", &sans(weight::BOLD), text::MD);
+        let (top, bottom) = face(&name, descent, text::MD);
+        let mut row = Row {
+            name: format!("FileListItem {density_name}"),
+            height: b.size.height,
+            l: name.left - b.origin.x,
+            r: b.origin.x + b.size.width - progress.right,
+            t: top - b.origin.y,
+            b: b.origin.y + b.size.height - bottom,
+            problems: Vec::new(),
+        };
+        control_rules(&mut row, true);
+        // 進みの右は、字の箱の切り上げで最大 1px 広くなる（右に寄せた字。CodeView と同じ）。
+        if !(-TOL_X..=1.0).contains(&(row.r - pad)) {
+            row.problems
+                .push(format!("進みの右の余白 {:.2}px が {pad}px でない", row.r));
+        }
+        center_rules(&mut row, false, true);
+        rows.push(row);
+
+        // グループの見出し：高さは行と同じ、字は行の名前と同じ左。
+        let group = shot
+            .quads
+            .iter()
+            .copied()
+            .find(|q| q.bounds.size.width == 320.0 && q.bounds.origin.y < b.origin.y)
+            .expect("見出しの地");
+        let heading = shot
+            .lines
+            .iter()
+            .copied()
+            .find(|l| l.underline > group.bounds.origin.y && l.underline < b.origin.y)
+            .expect("見出しの字");
+        let mut problems = Vec::new();
+        if group.bounds.size.height != height {
+            problems.push(format!(
+                "見出しの高さ {}px が行の {height}px でない",
+                group.bounds.size.height
+            ));
+        }
+        if (heading.left - name.left).abs() > TOL_X {
+            problems.push(format!(
+                "見出しの字の左が行の名前から {:+.2}px ずれている",
+                heading.left - name.left
+            ));
+        }
+        // 押す：行の中央を押して離すと、口が1度呼ばれる。
+        let center = gpui::point(px(b.origin.x + 100.0), px(b.origin.y + height / 2.0));
+        let none = gpui::Modifiers::default();
+        bench.cx.simulate_click(center, none);
+        if *pressed.borrow() != 1 {
+            problems.push(format!("押した回数が {}（1 のはず）", pressed.borrow()));
+        }
+        rows.push(Row {
+            name: format!("FileListGroup {density_name} と押す口"),
+            height: group.bounds.size.height,
+            l: heading.left - group.bounds.origin.x,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+    }
+    bench.set_theme(tokens::COMFORTABLE);
+}
+
+/// タブを選ぶ口：押すと、その番号で口が呼ばれる。フォーカスのあるタブで → を押すと、
+/// 次のタブにフォーカスが移って口が呼ばれる。End は最後、← は端で回る。
+fn tabs_select(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let chosen: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let selected: Rc<RefCell<usize>> = Rc::default();
+    let shot = bench.shoot({
+        let chosen = chosen.clone();
+        let selected = selected.clone();
+        move |_, _| {
+            let chosen = chosen.clone();
+            let set = selected.clone();
+            div()
+                .flex()
+                .bg(gpui::white())
+                .child(
+                    Tabs::new(
+                        "ts",
+                        vec![Tab::new("概要"), Tab::new("差分"), Tab::new("コメント")],
+                        *selected.borrow(),
+                    )
+                    .on_select(move |i, _, _| {
+                        chosen.borrow_mut().push(i);
+                        *set.borrow_mut() = i;
+                    }),
+                )
+                .into_any_element()
+        }
+    });
+    let font = sans(weight::REGULAR);
+    // 「コメント」を押す（「概要」と「差分」は字の幅が同じなので、幅で見分けられるものを選ぶ）。
+    let (_, width) = bench.shape("コメント", &font, text::MD);
+    let tab = shot
+        .lines
+        .iter()
+        .find(|l| (l.right - l.left - width).abs() <= 0.5)
+        .copied()
+        .unwrap_or_else(|| panic!("タブ「コメント」の字（{:?}）", shot.lines));
+    let none = gpui::Modifiers::default();
+    bench.cx.simulate_click(
+        gpui::point(px((tab.left + tab.right) / 2.0), px(tab.underline - 8.0)),
+        none,
+    );
+    let stage = bench.stage.clone();
+    bench
+        .cx
+        .update(|_, cx| stage.update(cx, |_, cx| cx.notify()));
+    bench.cx.run_until_parked();
+    bench.cx.simulate_keystrokes("right");
+    bench.cx.simulate_keystrokes("end");
+    bench.cx.simulate_keystrokes("right");
+    bench.cx.simulate_keystrokes("left");
+    let mut problems = Vec::new();
+    let got = chosen.borrow().clone();
+    if got != [2, 0, 2, 0, 2] {
+        problems.push(format!(
+            "選んだ番号が {got:?}（押して 2、→ で 0、End で 2、→ で 0、← で 2 のはず）"
+        ));
+    }
+    rows.push(Row {
+        name: "Tabs 押して・キーで選ぶ".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -1132,6 +1395,9 @@ fn main() -> ExitCode {
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     tabs(&mut bench, &mut rows);
+    tabs_select(&mut bench, &mut rows);
+    tabs_overflow(&mut bench, &mut rows);
+    file_list_items(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);

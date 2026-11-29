@@ -13,6 +13,7 @@ use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
 use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
+use lievre_gpui::ui::file_list::{FileListGroup, FileListItem};
 use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
@@ -62,6 +63,11 @@ pub struct Gallery {
     /// The unified page's view (the 9000-line diff), and where it was last pressed.
     pub unified_diff: Option<Entity<UnifiedDiff>>,
     unified_pressed: Option<(Option<u32>, Option<u32>)>,
+    /// The chosen tab of each tab list, and the open file of the file list (components page).
+    tab: usize,
+    file_tab: usize,
+    many_tab: usize,
+    file: usize,
 }
 
 impl Gallery {
@@ -89,6 +95,10 @@ impl Gallery {
             pressed: None,
             unified_diff: None,
             unified_pressed: None,
+            tab: 1,
+            file_tab: 0,
+            many_tab: 14,
+            file: 0,
         };
         if page == Page::Code {
             gallery.open_code(cx);
@@ -199,7 +209,64 @@ fn panel(title: &'static str, cx: &App) -> gpui::Div {
         )
 }
 
-fn components(cx: &App) -> impl IntoElement {
+/// The files of the file list sample: group, name, directory, progress.
+const FILES: &[(&str, &str, &str, &str)] = &[
+    ("PR", "sample.ts", "src", "0/180"),
+    ("PR", "marks.rb", "app/models", "1/3"),
+    (
+        "PR",
+        "review_controller.rb",
+        "app/controllers/api/v1/reviews",
+        "済",
+    ),
+    ("PR", "README.md", "", "済"),
+    ("開いた", "base.rb", "lib/x", ""),
+];
+
+/// L5: the file list of the left strip, by groups. Pressing a row chooses it (the 4th row is
+/// drawn with the focus ring, for the capture).
+fn file_list(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
+    let p = cx.palette();
+    let mut list = div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .w(px(280.0))
+        .py(px(space::S1))
+        .bg(hsla(p.surface))
+        .border_1()
+        .border_color(hsla(p.border))
+        .rounded(px(radius::MD))
+        .overflow_hidden();
+    let mut group = "";
+    for (i, (g, name, dir, progress)) in FILES.iter().enumerate() {
+        if *g != group {
+            group = g;
+            let count = FILES.iter().filter(|f| f.0 == *g).count();
+            list = list.child(FileListGroup::new(("file-group", i), *g).count(count));
+        }
+        let view = view.clone();
+        let mut item = FileListItem::new(("file", i), *name)
+            .directory(*dir)
+            .selected(i == gallery.file)
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.file = i;
+                    cx.notify();
+                })
+            });
+        if !progress.is_empty() {
+            item = item.progress(*progress);
+        }
+        if i == 3 {
+            item = item.show_focus();
+        }
+        list = list.child(item);
+    }
+    list
+}
+
+fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
     let p = *cx.palette();
     let narrow = |width: f32, content: &'static str| {
         div()
@@ -280,23 +347,72 @@ fn components(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(space::S4))
         .flex_1()
+        // Without it a long row (the 18 tabs) widens the column instead of scrolling.
+        .min_w_0()
         .child(
             panel("タブ", cx)
-                .child(Tabs::new(
-                    "tabs",
-                    vec![Tab::new("概要"), Tab::new("差分"), Tab::new("コメント")],
-                    1,
-                ))
-                .child(Tabs::new(
-                    "file-tabs",
-                    vec![
-                        Tab::new("a.rb").progress("1/3"),
-                        Tab::new("b.rb").progress("0/2"),
-                        Tab::new("c.rb").progress("済"),
-                        Tab::new("lib/x.rb").badge("PR 外").group_start(),
-                    ],
-                    0,
-                )),
+                .child(
+                    Tabs::new(
+                        "tabs",
+                        vec![Tab::new("概要"), Tab::new("差分"), Tab::new("コメント")],
+                        gallery.tab,
+                    )
+                    .on_select({
+                        let view = view.clone();
+                        move |i, _, cx| {
+                            view.update(cx, |this, cx| {
+                                this.tab = i;
+                                cx.notify();
+                            })
+                        }
+                    }),
+                )
+                .child(
+                    Tabs::new(
+                        "file-tabs",
+                        vec![
+                            Tab::new("a.rb").progress("1/3"),
+                            Tab::new("b.rb").progress("0/2"),
+                            Tab::new("c.rb").progress("済"),
+                            Tab::new("lib/x.rb").badge("PR 外").group_start(),
+                        ],
+                        gallery.file_tab,
+                    )
+                    .on_select({
+                        let view = view.clone();
+                        move |i, _, cx| {
+                            view.update(cx, |this, cx| {
+                                this.file_tab = i;
+                                cx.notify();
+                            })
+                        }
+                    }),
+                )
+                // 18 files (a large PR): the row scrolls sideways and the chosen tab is in view.
+                .child(
+                    Tabs::new(
+                        "many-tabs",
+                        (1..=18)
+                            .map(|i| {
+                                Tab::new(format!("file{i}.rb")).progress(if i % 4 == 0 {
+                                    "済".to_string()
+                                } else {
+                                    format!("0/{}", i % 3 + 1)
+                                })
+                            })
+                            .collect(),
+                        gallery.many_tab,
+                    )
+                    .on_select({
+                        let view = view.clone();
+                        move |i, _, cx| {
+                            view.update(cx, |this, cx| {
+                                this.many_tab = i;
+                                cx.notify();
+                            })
+                        }
+                    }),
+                ),
         )
         .child(
             panel("禁則と字詰め", cx)
@@ -502,14 +618,15 @@ impl Gallery {
         });
     }
 
-    /// UnifiedDiff over the 9000-line diff, with its size and where it was pressed.
-    fn unified_page(&self, cx: &App) -> impl IntoElement {
+    /// The file list on the left and UnifiedDiff over the 9000-line diff, with its size and
+    /// where it was pressed.
+    fn unified_page(&self, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
         let p = cx.palette();
-        let Some(view) = self.unified_diff.clone() else {
+        let Some(diff) = self.unified_diff.clone() else {
             return div();
         };
         let (rows, hunks) = {
-            let v = view.read(cx);
+            let v = diff.read(cx);
             (v.row_count(), v.diff().hunks.len())
         };
         let info = format!("sample.ts · {rows} 行 · {hunks} hunk · TypeScript");
@@ -531,7 +648,15 @@ impl Gallery {
                     .text_color(hsla(p.muted))
                     .child(info),
             )
-            .child(div().flex_1().min_h_0().child(view))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap(px(space::S4))
+                    .child(file_list(self, view, cx))
+                    .child(div().flex_1().min_w_0().child(diff)),
+            )
             .child(
                 div()
                     .text_size(px(text::SM))
@@ -583,7 +708,7 @@ impl Render for Gallery {
             .child(Badge::new(format!("scheme {}", theme.scheme.name)))
             .child(Badge::new(theme.mode.name()));
         let body = match self.page {
-            Page::Components => components(cx).into_any_element(),
+            Page::Components => components(self, cx.entity(), cx).into_any_element(),
             Page::Diff => {
                 let column = |title: &'static str, view: Entity<DiffView>, cx: &App| {
                     div()
@@ -614,7 +739,7 @@ impl Render for Gallery {
                     .into_any_element()
             }
             Page::Code => self.code_page(cx).into_any_element(),
-            Page::Unified => self.unified_page(cx).into_any_element(),
+            Page::Unified => self.unified_page(cx.entity(), cx).into_any_element(),
         };
         div()
             .size_full()

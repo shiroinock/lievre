@@ -3,6 +3,7 @@ pub mod button;
 pub mod checkbox;
 pub mod code_view;
 pub mod diff;
+pub mod file_list;
 pub mod kbd;
 pub mod tabs;
 pub mod text;
