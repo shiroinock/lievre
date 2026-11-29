@@ -33,7 +33,7 @@
     },
     "seed": {
       "type": "object",
-      "description": "生成したときの種（記録。読み込む側は使わない）"
+      "description": "生成したときのシード（記録。読み込む側は使わない）"
     },
     "paper": {
       "type": "object",

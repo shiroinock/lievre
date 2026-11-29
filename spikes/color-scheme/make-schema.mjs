@@ -27,7 +27,7 @@ const schema = {
     title: { type: 'string', description: '画面に出す名前' },
     description: { type: 'string' },
     lievre: { const: 1, description: '配色の形の版' },
-    seed: { type: 'object', description: '生成したときの種（記録。読み込む側は使わない）' },
+    seed: { type: 'object', description: '生成したときのシード（記録。読み込む側は使わない）' },
     paper: mode('Paper（明るい）'),
     ink: mode('Ink（暗い）'),
   },

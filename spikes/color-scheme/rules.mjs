@@ -24,7 +24,7 @@ add('selected', 'bg', 1.25, '選択の面の差');
 add('selected', 'surface-sunken', 1.15, '選択の面の差');
 for (const b of ['accent-soft', 'danger-soft']) add('muted', b, 4.5, 'メニューの説明');
 for (const t of ['muted', ...TONES]) add('surface', t, 4.5, '強いバッジ');
-for (const b of ['accent', 'success', 'danger']) add(b, 'surface-sunken', 3, '進みの棒');
+for (const b of ['accent', 'success', 'danger']) add(b, 'surface-sunken', 3, 'プログレスバー');
 for (const t of TONES)
   for (const f of ['muted', 'border-strong', 'focus']) add(f, `${t}-soft`, 3, '知らせの中の操作');
 for (const b of SURFACES.slice(1)) add('border-strong', b, 3, '操作の輪郭');

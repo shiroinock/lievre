@@ -4,12 +4,12 @@
 
 | ファイル                    | 中身                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `scheme.mjs`                | 道具の試作（`check`・`suggest`・`generate`・`table`・`css`）                                    |
+| `scheme.mjs`                | ツールの試作（`check`・`suggest`・`generate`・`table`・`css`）                                    |
 | `rules.mjs`                 | 配色が満たす組と下限。`contrast.test.tsx`（経年を除く）と TUI の `PAIRS` から写し、暗いテーマの枠の2組を足した           |
 | `color.mjs`                 | OKLCH と sRGB の変換、WCAG 2.x のコントラスト                                                   |
 | `make-schema.mjs`           | `tokens.json` の色のトークンから `color-scheme.schema.json` を書き出す                          |
-| `schemes/slate.seed.json`   | 試しの配色 slate の種                                                                           |
-| `schemes/slate.json`        | 種から書き出した slate（`node scheme.mjs generate schemes/slate.seed.json`）                    |
+| `schemes/slate.seed.json`   | 試しの配色 slate のシード                                                                           |
+| `schemes/slate.json`        | シードから書き出した slate（`node scheme.mjs generate schemes/slate.seed.json`）                    |
 | `schemes/too-light.json`    | slate の Paper の `accent` だけを明るすぎる色にした、わざと落とす例                             |
 
 ```sh
