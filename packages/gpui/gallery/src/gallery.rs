@@ -13,7 +13,7 @@ use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
 use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
-use lievre_gpui::ui::file_list::{FileListGroup, FileListItem};
+use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
@@ -220,50 +220,48 @@ const FILES: &[(&str, &str, &str, &str)] = &[
         "済",
     ),
     ("PR", "README.md", "", "済"),
+    ("PR", "use_keyboard_navigation.test.tsx", "src/hooks", "0/4"),
     ("開いた", "base.rb", "lib/x", ""),
 ];
 
-/// L5: the file list of the left strip, by groups. Pressing a row chooses it (the 4th row is
-/// drawn with the focus ring, for the capture).
+/// L5: the file list of the left strip, by groups. Pressing a row (or ↑ ↓) chooses it (the 4th
+/// row is drawn with the focus ring, for the capture; the long name gives way to its progress).
 fn file_list(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
     let p = cx.palette();
-    let mut list = div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .w(px(280.0))
-        .py(px(space::S1))
-        .bg(hsla(p.surface))
-        .border_1()
-        .border_color(hsla(p.border))
-        .rounded(px(radius::MD))
-        .overflow_hidden();
+    let mut rows: Vec<FileListRow> = Vec::new();
     let mut group = "";
     for (i, (g, name, dir, progress)) in FILES.iter().enumerate() {
         if *g != group {
             group = g;
             let count = FILES.iter().filter(|f| f.0 == *g).count();
-            list = list.child(FileListGroup::new(("file-group", i), *g).count(count));
+            rows.push(FileListGroup::new(*g).count(count).into());
         }
-        let view = view.clone();
-        let mut item = FileListItem::new(("file", i), *name)
-            .directory(*dir)
-            .selected(i == gallery.file)
-            .on_click(move |_, _, cx| {
-                view.update(cx, |this, cx| {
-                    this.file = i;
-                    cx.notify();
-                })
-            });
+        let mut item = FileListItem::new(*name).directory(*dir);
         if !progress.is_empty() {
             item = item.progress(*progress);
         }
         if i == 3 {
             item = item.show_focus();
         }
-        list = list.child(item);
+        rows.push(item.into());
     }
-    list
+    div()
+        .flex_none()
+        .w(px(280.0))
+        .py(px(space::S1))
+        .bg(hsla(p.surface))
+        .border_1()
+        .border_color(hsla(p.border))
+        .rounded(px(radius::MD))
+        .overflow_hidden()
+        .child(
+            FileList::new("files", rows, Some(gallery.file)).on_select(move |i, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.file = i;
+                    cx.notify();
+                })
+            }),
+        )
 }
 
 fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoElement {

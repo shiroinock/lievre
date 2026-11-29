@@ -150,7 +150,7 @@ impl RenderOnce for Tabs {
             .into_iter()
             .enumerate()
             .flat_map(|(i, tab)| {
-                let selected = i == self.selected;
+                let selected = i == selected_index;
                 let divider = tab.group_start.then(|| {
                     div()
                         .w(px(1.0))
