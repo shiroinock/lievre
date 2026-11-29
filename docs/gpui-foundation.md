@@ -21,7 +21,7 @@ lievre のデザイン言語を、GPUI（Zed の UI フレームワーク）で�
 
 ```text
 packages/tokens/tokens.json ───┐
-packages/gpui/schemes/*.json ──┼─ packages/tokens/scripts/build-rust.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
+packages/tokens/schemes/*.json ┼─ packages/tokens/scripts/build-rust.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
 packages/gpui/proposed/*.json ─┘                                              │
                                                              ┌────────────────┘
                                                              ▼
@@ -206,8 +206,8 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 ## 10. lievre#74（配色の差し込み）との関係
 
-- 配色 slate は #74 のブランチの `spikes/color-scheme/schemes/slate.json` を、`packages/gpui/schemes/slate.json` に写しました（形は #74 のまま。読み込む側は `seed` を見ない）。書き出した `Scheme` の型は、テーマ（Paper / Ink）の両方を持つ配色で、名前も #74 に合わせています。
-- 作っていないもの（#74 のマージのあと）：JSON から読む、足りないトークンを既定で埋める（試作では書き出すときに埋めている）、`[lievre] scheme` → `LIEVRE_SCHEME` の順で決める（試作は `LIEVRE_SCHEME` と `--scheme` だけ）。
+- 配色 slate の正は `packages/tokens/schemes/slate.json`（#74 の 3.3 節。読み込む側は `seed` を見ない）。書き出した `Scheme` の型は、テーマ（Paper / Ink）の両方を持つ配色で、名前も #74 に合わせています。
+- 実行時に JSON から読むのは `core::schemes`：`LIEVRE_SCHEME` → `[lievre] scheme` → 既定の順で決め、足りないトークンは既定で埋め、形とコントラストの規則で検査し、落ちれば既定に戻して標準エラーに1行。
 - 触るファイルは #74 と重なりません（`pnpm run check:overlap`）。
 
 ## 11. 正式にするなら

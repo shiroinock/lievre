@@ -36,7 +36,16 @@
     "info-soft": "#e5ebfb",
     "skeleton": "#dde0e2",
     "overlay": "#0c111666",
-    "focus": "var(--lv-accent)"
+    "focus": "var(--lv-accent)",
+    "code-keyword": "#8b2bab",
+    "code-string": "#1d6642",
+    "code-number": "#8d4614",
+    "code-comment": "#55596c",
+    "code-function": "#1e58aa",
+    "code-type": "#13636b",
+    "code-constant": "#a22865",
+    "code-variable": "var(--lv-text)",
+    "code-punctuation": "var(--lv-muted)"
   },
   "ink": {
     "bg": "#0c1116",
@@ -72,6 +81,15 @@
     "info-soft": "#1b2a5d",
     "skeleton": "#28333e",
     "overlay": "#03060999",
-    "focus": "var(--lv-accent)"
+    "focus": "var(--lv-accent)",
+    "code-keyword": "#dbacea",
+    "code-string": "#61d199",
+    "code-number": "#edb083",
+    "code-comment": "#b9bcc8",
+    "code-function": "#9dbfee",
+    "code-type": "#39cfdc",
+    "code-constant": "#eaaaca",
+    "code-variable": "var(--lv-text)",
+    "code-punctuation": "var(--lv-muted)"
   }
 }
