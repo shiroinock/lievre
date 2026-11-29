@@ -19,7 +19,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
-    div, point, prelude::FluentBuilder, px,
+    canvas, div, point, prelude::FluentBuilder, px,
 };
 
 use super::{ActiveTheme, hsla, mono, sans};
@@ -136,45 +136,46 @@ impl From<FileListItem> for FileListRow {
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a list keeps across frames: a focus handle per file (so the keys can move the focus),
-/// the scroll, the file last scrolled into view, and whether a frame was already asked for to
-/// measure the viewport.
+/// the scroll, and the file last scrolled into view.
 #[derive(Default)]
 struct State {
     focus: Vec<FocusHandle>,
     scroll: ScrollHandle,
     shown: Option<usize>,
-    retried: bool,
 }
 
 /// What a frame does to bring the open file into view.
 #[derive(Debug, PartialEq)]
 pub enum Reveal {
-    /// Scroll file `n` into view (the viewport is known).
+    /// Scroll file `n` into view (the viewport is known from the last frame).
     Scroll(usize),
-    /// The viewport is not known yet: ask for one more frame.
-    Retry,
-    /// Still not known after a retry: wait to be drawn again, without asking for frames.
-    Wait,
+    /// The last frame had no height: measure this frame's after layout, and scroll then.
+    Measure,
     /// Nothing is open any more.
     Clear,
     /// Already shown.
     Nothing,
 }
 
+impl State {
+    /// Scrolls the row from `top` (`height` high) into a viewport `viewport` high, and keeps
+    /// `selected` as shown.
+    fn show(&mut self, selected: Option<usize>, top: f32, height: f32, viewport: f32) {
+        let offset = self.scroll.offset();
+        let y = offset_to_show(f32::from(offset.y), top, height, viewport);
+        self.scroll.set_offset(point(offset.x, Pixels::from(y)));
+        self.shown = selected;
+    }
+}
+
 /// The step for this frame: `shown` is the file last scrolled into view, `viewport` the height
-/// from the last frame, `retried` whether a frame was already asked for.
-pub fn reveal(
-    shown: Option<usize>,
-    selected: Option<usize>,
-    viewport: f32,
-    retried: bool,
-) -> Reveal {
+/// from the last frame.
+pub fn reveal(shown: Option<usize>, selected: Option<usize>, viewport: f32) -> Reveal {
     match selected {
         _ if shown == selected => Reveal::Nothing,
         None => Reveal::Clear,
         Some(s) if viewport > 0.0 => Reveal::Scroll(s),
-        Some(_) if !retried => Reveal::Retry,
-        Some(_) => Reveal::Wait,
+        Some(_) => Reveal::Measure,
     }
 }
 
@@ -259,30 +260,24 @@ impl RenderOnce for FileList {
             cx,
             |_, _| State::default(),
         );
-        let (focus, scroll, retry) = state.update(cx, |state, cx| {
+        let (focus, scroll, measure) = state.update(cx, |state, cx| {
             while state.focus.len() < count {
                 state.focus.push(cx.focus_handle());
             }
             state.focus.truncate(count);
             // Scroll the open file into view once each time it changes. The viewport is known
-            // from the last frame; with none yet, ask for one more frame, only once, so a list
-            // kept 0 high does not redraw forever (it scrolls when it is next drawn with a height).
+            // from the last frame; with none (no frame yet, or 0 high), it is measured after this
+            // frame's layout instead, so no frame is asked for while the list has no height.
             let viewport = f32::from(state.scroll.bounds().size.height);
-            let step = reveal(state.shown, selected, viewport, state.retried);
-            match step {
+            let mut measure = None;
+            match reveal(state.shown, selected, viewport) {
                 Reveal::Scroll(s) => {
-                    let offset = state.scroll.offset();
-                    let top = file_rows[s] as f32 * height;
-                    let y = offset_to_show(f32::from(offset.y), top, height, viewport);
-                    state.scroll.set_offset(point(offset.x, Pixels::from(y)));
-                    state.shown = selected;
-                    state.retried = false;
+                    state.show(selected, file_rows[s] as f32 * height, height, viewport)
                 }
-                Reveal::Retry => state.retried = true,
+                Reveal::Measure => measure = selected.map(|s| file_rows[s] as f32 * height),
                 Reveal::Clear => state.shown = None,
-                Reveal::Wait | Reveal::Nothing => {}
+                Reveal::Nothing => {}
             }
-            let retry = step == Reveal::Retry;
             // The open file is the Tab stop; with none open, the first file is.
             let stop = selected.unwrap_or(0);
             let focus: Vec<FocusHandle> = state
@@ -291,11 +286,26 @@ impl RenderOnce for FileList {
                 .enumerate()
                 .map(|(i, h)| h.clone().tab_stop(i == stop))
                 .collect();
-            (focus, state.scroll.clone(), retry)
+            (focus, state.scroll.clone(), measure)
         });
-        if retry {
-            window.request_animation_frame();
-        }
+        // Measured after layout: once the list has a height, scroll, and draw once more to show it.
+        let measuring = measure.map(|top| {
+            let state = state.clone();
+            canvas(
+                move |bounds, window, cx| {
+                    let viewport = f32::from(bounds.size.height);
+                    if viewport > 0.0 {
+                        state.update(cx, |state, _| state.show(selected, top, height, viewport));
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        });
         let focus_ring = hsla(p.focus);
         let mut index = 0;
         // Each heading opens a group; files before the first heading stand alone.
@@ -454,6 +464,7 @@ impl RenderOnce for FileList {
             .flex()
             .flex_col()
             .size_full()
+            .children(measuring)
             .children(out)
     }
 }
@@ -479,14 +490,12 @@ mod tests {
     }
 
     #[test]
-    fn a_list_with_no_height_asks_for_one_frame_only() {
-        // Not measured yet: one more frame, then wait (a list kept 0 high must not redraw forever).
-        assert_eq!(reveal(None, Some(3), 0.0, false), Reveal::Retry);
-        assert_eq!(reveal(None, Some(3), 0.0, true), Reveal::Wait);
-        // Drawn with a height later: scrolled then.
-        assert_eq!(reveal(None, Some(3), 120.0, true), Reveal::Scroll(3));
-        assert_eq!(reveal(Some(3), Some(3), 0.0, false), Reveal::Nothing);
-        assert_eq!(reveal(Some(3), None, 120.0, false), Reveal::Clear);
+    fn a_list_with_no_height_is_measured_after_layout() {
+        // No height from the last frame: measured after this one's layout, asking for no frame.
+        assert_eq!(reveal(None, Some(3), 0.0), Reveal::Measure);
+        assert_eq!(reveal(None, Some(3), 120.0), Reveal::Scroll(3));
+        assert_eq!(reveal(Some(3), Some(3), 0.0), Reveal::Nothing);
+        assert_eq!(reveal(Some(3), None, 120.0), Reveal::Clear);
     }
 
     #[test]

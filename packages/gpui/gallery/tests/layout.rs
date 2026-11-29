@@ -1627,7 +1627,7 @@ fn file_list_scroll(bench: &mut Bench, rows: &mut Vec<Row>) {
 }
 
 /// 高さ 0 で描いたあとに高さが付いたら、選んだ行を見せる（見出しの無い行も縮まない）。
-/// 高さ 0 の間にフレームを頼み続けないことは、file_list.rs の `reveal` の試験で見る。
+/// 高さ 0 の間にフレームを頼まないことは、file_list.rs の `reveal` の試験で見る。
 fn file_list_zero_height(bench: &mut Bench, rows: &mut Vec<Row>) {
     bench.set_theme(tokens::COMFORTABLE);
     let height = tokens::COMFORTABLE.control_height;
@@ -1647,9 +1647,12 @@ fn file_list_zero_height(bench: &mut Bench, rows: &mut Vec<Row>) {
         }
     };
     let mut problems = Vec::new();
+    // 高さ 0 の絵を2度続ける（試し直しを使い切っても送れることを見る）。
     bench.shoot(draw.clone());
     bench.shoot(draw.clone());
     tall.set(3.0 * height);
+    // 高さの付いた1度目の絵で、配置のあとに測って送る。試験の場は頼んだフレームを流さないので、
+    // その代わりにもう1度描く。
     bench.shoot(draw.clone());
     let shot = bench.shoot(draw.clone());
     let top = 16.0;
