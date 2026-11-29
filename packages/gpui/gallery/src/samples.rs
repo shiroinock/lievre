@@ -97,3 +97,87 @@ pub fn long_ts() -> String {
         })
         .collect()
 }
+
+/// A diff of [`long_ts`] (9000 lines) as hunk-review gets it from git: in every 50 functions one
+/// return line is rewritten, a comment is added before another, and a third function is deleted.
+/// Returns base, head and the diff, built row by row (no diffing: the rows are known).
+pub fn long_diff() -> (String, String, lievre_gpui::core::diff::FileDiff) {
+    use lievre_gpui::core::diff::{FileDiff, Kind, Row};
+    let mut rows = Vec::new();
+    let (mut old, mut new) = (0u32, 0u32);
+    let mut push = |rows: &mut Vec<Row>, kind: Kind, text: String| {
+        let o = (kind != Kind::Add).then(|| {
+            old += 1;
+            old
+        });
+        let n = (kind != Kind::Del).then(|| {
+            new += 1;
+            new
+        });
+        rows.push(Row {
+            kind,
+            old: o,
+            new: n,
+            text,
+            hunk: None,
+        });
+    };
+    for i in 0..3000 {
+        let head = format!("export function fn{i}(a: number, b: string): string {{");
+        let body = format!("  return `${{b}}-${{a + {i}}}`;");
+        match i % 50 {
+            7 => {
+                push(&mut rows, Kind::Context, head);
+                push(&mut rows, Kind::Del, body);
+                push(
+                    &mut rows,
+                    Kind::Add,
+                    format!("  return `${{b}}:${{a * {i}}}`;"),
+                );
+                push(&mut rows, Kind::Context, "}".into());
+            }
+            23 => {
+                push(&mut rows, Kind::Add, format!("// fn{i} は見た印の鍵を作る"));
+                push(&mut rows, Kind::Context, head);
+                push(&mut rows, Kind::Context, body);
+                push(&mut rows, Kind::Context, "}".into());
+            }
+            41 => {
+                push(&mut rows, Kind::Del, head);
+                push(&mut rows, Kind::Del, body);
+                push(&mut rows, Kind::Del, "}".into());
+            }
+            _ => {
+                push(&mut rows, Kind::Context, head);
+                push(&mut rows, Kind::Context, body);
+                push(&mut rows, Kind::Context, "}".into());
+            }
+        }
+    }
+    let side = |keep: Kind| -> String {
+        rows.iter()
+            .filter(|r| r.kind != keep)
+            .map(|r| format!("{}\n", r.text))
+            .collect()
+    };
+    let (base, head) = (side(Kind::Add), side(Kind::Del));
+    (base, head, FileDiff::from_rows(rows, 3))
+}
+
+#[cfg(test)]
+mod long_diff_tests {
+    #[test]
+    fn the_long_diff_keeps_both_files() {
+        let (base, head, diff) = super::long_diff();
+        assert_eq!(base, super::long_ts());
+        assert_eq!(
+            diff.rows.iter().filter(|r| r.old.is_some()).count(),
+            base.lines().count()
+        );
+        assert_eq!(
+            diff.rows.iter().filter(|r| r.new.is_some()).count(),
+            head.lines().count()
+        );
+        assert_eq!(diff.hunks.len(), 180);
+    }
+}

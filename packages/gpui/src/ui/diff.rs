@@ -2,11 +2,12 @@
 //! gutter with a sticky checkbox and "+", the unified and split views, and the 1列|左右 switch.
 //! Every line of the file is drawn (virtualised by uniform_list); nothing is folded.
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, HighlightStyle, InteractiveElement, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled,
-    StyledText, UniformListDecoration, UniformListScrollHandle, WeakEntity, Window, div,
+    StyledText, UniformListDecoration, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder, px, uniform_list,
 };
 
@@ -86,11 +87,11 @@ fn row_bg(p: &Palette, kind: Option<Kind>) -> gpui::Hsla {
 }
 
 /// The gutter strip of one row: part of the hunk's band, or empty space outside hunks.
-fn band_cell(p: &Palette, hunk: Option<usize>, viewed: &[bool]) -> impl IntoElement {
+pub(crate) fn band_cell(p: &Palette, hunk: Option<usize>, viewed: &[bool]) -> impl IntoElement {
     let cell = div().flex_none().w(px(GUTTER)).h_full();
     match hunk {
         None => cell,
-        Some(h) if viewed[h] => cell
+        Some(h) if viewed.get(h).copied().unwrap_or(false) => cell
             .bg(hsla(p.selected))
             .child(div().w(px(2.0)).h_full().bg(hsla(p.accent))),
         Some(_) => cell.bg(hsla(p.surface_sunken)),
@@ -213,10 +214,16 @@ impl Render for DiffView {
                 })
                 .collect::<Vec<_>>()
         })
-        .with_decoration(Gutter {
-            view: cx.entity().downgrade(),
-            bands,
-        })
+        .with_decoration(Gutter::new(bands, {
+            let view = cx.entity().downgrade();
+            move |hunk, checked, cx| {
+                view.update(cx, |this, cx| {
+                    this.viewed[hunk] = checked;
+                    cx.notify();
+                })
+                .ok();
+            }
+        }))
         .track_scroll(&self.scroll)
         .size_full();
         div()
@@ -237,18 +244,29 @@ impl Render for DiffView {
     }
 }
 
-struct Band {
-    rows: Range<usize>,
-    label: SharedString,
-    header: SharedString,
-    viewed: bool,
+/// One hunk's band in the gutter: its rows, the checkbox's name and tooltip, and its mark.
+pub(crate) struct Band {
+    pub rows: Range<usize>,
+    pub label: SharedString,
+    pub header: SharedString,
+    pub viewed: bool,
 }
 
 /// The checkbox and "+" at the top of each hunk's band, drawn over the list. They stick to the
 /// top of the viewport while the hunk scrolls past, and are pushed up by the hunk's end.
-struct Gutter {
-    view: WeakEntity<DiffView>,
+pub(crate) struct Gutter {
     bands: Vec<Band>,
+    /// The checkbox of hunk `.0` was set to `.1`.
+    on_toggle: Rc<dyn Fn(usize, bool, &mut App)>,
+}
+
+impl Gutter {
+    pub fn new(bands: Vec<Band>, on_toggle: impl Fn(usize, bool, &mut App) + 'static) -> Self {
+        Self {
+            bands,
+            on_toggle: Rc::new(on_toggle),
+        }
+    }
 }
 
 /// Checkbox + comment button, stacked.
@@ -287,20 +305,21 @@ impl UniformListDecoration for Gutter {
             // sticky: pinned to the viewport's top, never past the band's end (unless the
             // band is shorter than the controls).
             let y = top.max(offset).min((bottom - CONTROLS).max(top));
-            let view = self.view.clone();
-            let toggle = move |checked: bool, _: &mut Window, cx: &mut App| {
-                view.update(cx, |this, cx| {
-                    this.viewed[i] = checked;
-                    cx.notify();
-                })
-                .ok();
-            };
+            let on_toggle = self.on_toggle.clone();
+            let toggle =
+                move |checked: bool, _: &mut Window, cx: &mut App| on_toggle(i, checked, cx);
+            let mut controls = div()
+                .id(("hunk-controls", i))
+                .absolute()
+                .top(px(y))
+                .left_0()
+                .w(px(GUTTER));
+            // The rows under the layer take presses too (UnifiedDiff selects on them): a press
+            // on the checkbox or "+" stops here. The wheel still reaches the list, so the diff
+            // scrolls with the pointer over them.
+            controls.interactivity().block_mouse_except_scroll();
             layer = layer.child(
-                div()
-                    .absolute()
-                    .top(px(y))
-                    .left_0()
-                    .w(px(GUTTER))
+                controls
                     .flex()
                     .flex_col()
                     .child(

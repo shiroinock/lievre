@@ -27,4 +27,5 @@ for scheme in ["lievre", "slate"]:
         out.save(dst / f"components-{scheme}-{mode}.png", optimize=True)
         half(src / f"diff-{scheme}-{mode}.png").save(dst / f"diff-{scheme}-{mode}.png", optimize=True)
         half(src / f"code-{scheme}-{mode}.png").save(dst / f"code-{scheme}-{mode}.png", optimize=True)
+        half(src / f"unified-{scheme}-{mode}.png").save(dst / f"unified-{scheme}-{mode}.png", optimize=True)
 print(f"wrote {dst}")
