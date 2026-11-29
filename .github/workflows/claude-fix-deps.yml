@@ -18,7 +18,7 @@ permissions: {}
 
 jobs:
   fix:
-    uses: shiroinock/workflows/.github/workflows/claude-fix-deps.yml@668b2ec9ab3e7ef108571b0c88993c743eae3f24
+    uses: shiroinock/workflows/.github/workflows/claude-fix-deps.yml@d67fda04025e4ca94303686c401740d374b6e322
     permissions:
       contents: read
       pull-requests: write
