@@ -14,7 +14,7 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 34 個と案の 3 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き |
 | `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形                            |
-| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Text・Heading・Tabs と、差分の行・hunk の溝・1列｜左右の切り替え）                                            |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Text・Heading・Tabs、字間を付けた字の `Tracked` と、差分の行・hunk の溝・1列｜左右の切り替え）                |
 | `schemes/slate.json`   | lievre#74 のブランチの配色 slate を写したもの。足りない色は既定から補う                                                                                                               |
 | `proposed/tokens.json` | tokens.json に足す案（差分の語の強調・左右の空の行の地）                                                                                                                              |
 | `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                               |
@@ -79,6 +79,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 - 字は、外側の div に付けた下線を部品の中の字が継ぐので、`Window::painted_underlines()` から送りの範囲とベースラインを出します。上下は日本語の字面の枠（ベースラインの 0.88em 上から 0.12em 下）、左右は送りの範囲で測ります。
 - 書体は `$LIEVRE_FONT_DIR` から読みます。無ければ止まります（`nix develop ../..#gpui` が指します）。
 - macOS の字の系を主スレッドで動かすので、試験の枠（harness）を使わずに `main` で流します。
+- 見出しは、字の幅が字間（`--lv-tracking-heading`）を足した幅であることと、折り返したときの行の箱も見ます。
 - 部品を足したら、この検査にも足します。
 
 ## 画面の書き出し

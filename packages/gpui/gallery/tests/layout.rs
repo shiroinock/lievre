@@ -1,4 +1,4 @@
-//! 配置の検査（DESIGN.md「余白と配置」の 3〜5）。React 版の `pnpm run test:layout` に当たるもの。
+//! 配置の検査（DESIGN.md「余白と配置」の 2〜5 と、見出しの字間）。React 版の `pnpm run test:layout` に当たるもの。
 //!
 //! 部品を GPUI のテスト用の窓に描き、描いたものから測る。
 //! - 箱：`Window::painted_quads()` の四角（地か線のあるもの）。枠の内側（線の幅を引いたところ）で測る。
@@ -17,14 +17,16 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, Font, IntoElement, ParentElement, Render,
     SharedString, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext, Window, div,
-    px, size,
+    prelude::FluentBuilder, px, size,
 };
+use lievre_gpui::core::line;
 use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
-use lievre_gpui::ui::diff::{self as diff_ui, DiffView, ROW};
+use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
-use lievre_gpui::ui::{LievreTheme, sans};
+use lievre_gpui::ui::text::{Heading, HeadingSize};
+use lievre_gpui::ui::{LievreTheme, sans, sans_palt};
 
 /// 測る細かさ。GPUI は四角と下線を装置の画素に丸めるので、4 倍で 0.25px ごとに読む。
 const SCALE: f32 = 4.0;
@@ -420,9 +422,10 @@ fn tabs(bench: &mut Bench, rows: &mut Vec<Row>) {
             .copied()
             .unwrap_or_else(|| panic!("タブ「{label}」の字（{:?}）", shot.lines));
         let (top, bottom) = face(&line, descent, text::MD);
-        // タブの箱は 2px の透明な線（フォーカスの輪郭）の内側で測る。
-        let left = bar.bounds.origin.x + 2.0;
-        let right = bar.bounds.origin.x + bar.bounds.size.width - 2.0;
+        // 選んだタブの線は、2px の透明な線（フォーカスの輪郭）の内側に引かれている。
+        // 上下は並びの箱から、その 2px を引いて測る。
+        let left = bar.bounds.origin.x;
+        let right = bar.bounds.origin.x + bar.bounds.size.width;
         let box_top = list.bounds.origin.y + 2.0;
         let box_bottom = list.bounds.origin.y + list.bounds.size.height - 2.0;
         let mut row = Row {
@@ -524,7 +527,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             name: format!("差分の溝 hunk {h} のチェック"),
             height: b.size.height,
             l: b.origin.x - gutter_left,
-            r: gutter_left + ROW - (b.origin.x + b.size.width),
+            r: gutter_left + GUTTER - (b.origin.x + b.size.width),
             t: b.origin.y - row_top,
             b: row_top + ROW - (b.origin.y + b.size.height),
             problems: Vec::new(),
@@ -538,23 +541,94 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             .iter()
             .find(|l| {
                 l.left >= gutter_left
-                    && l.right <= gutter_left + ROW
-                    && l.underline > row_top + ROW
-                    && l.underline < row_top + 2.0 * ROW
+                    && l.right <= gutter_left + GUTTER
+                    && l.underline > row_top + GUTTER
+                    && l.underline < row_top + 2.0 * GUTTER
             })
             .copied()
             .unwrap_or_else(|| panic!("hunk {h} の「+」が溝に無い（{:?}）", shot.lines));
         let mut row = Row {
             name: format!("差分の溝 hunk {h} の「+」（左右だけ）"),
-            height: ROW,
+            height: GUTTER,
             l: plus.left - gutter_left,
-            r: gutter_left + ROW - plus.right,
+            r: gutter_left + GUTTER - plus.right,
             t: 0.0,
             b: 0.0,
             problems: Vec::new(),
         };
         center_rules(&mut row, true, false);
         rows.push(row);
+    }
+}
+
+/// 見出し（DESIGN.md「余白と配置」2・4 と、字間 `--lv-tracking-heading`）：字は字間の分だけ広く、
+/// 行の箱は 4px の格子で、字面の枠は行の箱の中央。狭い幅では字間を足した幅で折り返す。
+fn headings(bench: &mut Bench, rows: &mut Vec<Row>) {
+    const LABEL: &str = "差分を全文で読む";
+    let chars = LABEL.chars().count() as f32;
+    for size in [
+        HeadingSize::Minor,
+        HeadingSize::Subsection,
+        HeadingSize::Section,
+        HeadingSize::Title,
+    ] {
+        let px_size = size.px();
+        let lh = line::tight(px_size);
+        let spacing = tokens::line::TRACKING_HEADING * px_size;
+        let (descent, plain) = bench.shape(LABEL, &sans_palt(weight::BOLD), px_size);
+        for (wrap, name) in [(None, "1行"), (Some(5.5 * px_size), "折り返し")] {
+            let shot = bench.shoot(move |_, _| {
+                // 行の箱が見えるように、試験の側で地を敷く（幅を決めるときはその幅で）。
+                div()
+                    .bg(gpui::white())
+                    .when_some(wrap, |el, w| el.w(px(w)))
+                    .child(Heading::new(LABEL).size(size))
+                    .into_any_element()
+            });
+            let frame = largest(&shot.quads).expect("見出しの箱");
+            let b = frame.bounds;
+            let mut problems = Vec::new();
+            let lines = &shot.lines;
+            if b.size.height != lh * lines.len() as f32 {
+                problems.push(format!(
+                    "高さ {}px が行の高さ {lh}px × {} 行でない",
+                    b.size.height,
+                    lines.len()
+                ));
+            }
+            let drawn: f32 = lines.iter().map(|l| l.right - l.left).sum();
+            let expected = plain + chars * spacing;
+            if (drawn - expected).abs() > 0.5 {
+                problems.push(format!(
+                    "字の幅 {drawn:.2}px が、字間 {spacing:.2}px を足した幅 {expected:.2}px でない"
+                ));
+            }
+            if wrap.is_some() && lines.len() < 2 {
+                problems.push("折り返していない".into());
+            }
+            for l in lines {
+                if l.right > b.origin.x + b.size.width + TOL_X {
+                    problems.push(format!(
+                        "行が箱の右を {:.2}px 越える",
+                        l.right - b.origin.x - b.size.width
+                    ));
+                }
+            }
+            // 1行目の字面の枠と、1行目の行の箱。
+            let first = lines.first().copied().expect("見出しの字");
+            let (top, bottom) = face(&first, descent, px_size);
+            let mut row = Row {
+                name: format!("Heading {size:?} {name}"),
+                height: b.size.height,
+                l: first.left - b.origin.x,
+                r: 0.0,
+                t: top - b.origin.y,
+                b: b.origin.y + lh - bottom,
+                problems,
+            };
+            center_rules(&mut row, false, true);
+            rows.push(row);
+        }
     }
 }
 
@@ -567,6 +641,7 @@ fn main() -> ExitCode {
     tabs(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
+    headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");
     let mut failed = 0;
