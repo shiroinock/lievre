@@ -24,7 +24,7 @@ pnpm run typecheck && pnpm run lint && pnpm test
 - `tokens.css` を変えたら `pnpm run tokens`（`tokens.json` と、GPUI の `packages/gpui/src/tokens.rs`）、部品の props や説明（`/** */`）を変えたら `pnpm run llms`。どちらも書き出し忘れは `pnpm test` が止めます。
 - `pnpm-lock.yaml` を変えたら `nix run github:shiroinock/workflows#nix-hashes -- --fix .#default.pnpmDeps`（`flake.nix` の依存のハッシュを合わせる）。ずれは CI の「Nix のハッシュ」が止めます。
 - 作業の前に下書きの PR を開き、本文の「触るファイル」を書いてから `pnpm run check:overlap` を流す。ほかの開いた PR と重なるファイルが出たら、手を付ける前に分け方を決めるか、相手の枝に積む。
-- `packages/gpui` を変えたら `nix build .#gpui`（中で `cargo test --workspace` も流れる）。`packages/gpui/src/tokens.rs` は `pnpm run tokens` が tokens.json と一緒に書き出す（`packages/gpui/schemes/`・`proposed/` を変えたときも流す）。
+- `packages/gpui` を変えたら `nix build .#gpui`（中で `cargo test --workspace` も流れる）。`packages/gpui/src/tokens.rs` は `pnpm run tokens` が tokens.json と一緒に書き出す（`packages/gpui/schemes/`・`proposed/`、`packages/tokens/contrast-rules.json`・`fixtures/contrast/` を変えたときも流す）。
 - `pnpm run build` は react の lib・デモ・Storybook と、tui の lib まで作ります。`pnpm --filter @lievre/react run check:pack` で `pnpm pack` の中身を確かめます。
 
 ## 見本集を更新する

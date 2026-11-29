@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildTokens } from '../scripts/build-tokens.mjs';
-import { buildRust, readGpuiInputs, RUST_OUT } from '../scripts/build-rust.mjs';
+import { buildRust, readContrastInputs, readGpuiInputs, RUST_OUT } from '../scripts/build-rust.mjs';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -20,7 +20,11 @@ test('every scope has tokens', () => {
 
 test('lievre-gpui tokens.rs is identical to what tokens.json generates', () => {
   // The Rust types of packages/gpui; CI has no cargo, so the drift is caught here.
-  const { source } = buildRust(JSON.parse(read('tokens.json')), readGpuiInputs());
+  const { source } = buildRust(
+    JSON.parse(read('tokens.json')),
+    readGpuiInputs(),
+    readContrastInputs(),
+  );
   assert.equal(
     readFileSync(RUST_OUT, 'utf8'),
     source,

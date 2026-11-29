@@ -1,0 +1,19 @@
+{
+  "$description": "What checking each sample scheme must give, on both sides (scheme.mjs and lievre-gpui's core::rules): the number of pairs measured, and the failed pairs as failureLine lines in rule order, Paper first. The samples are the default scheme (lievre, from tokens.json), the built-in slate, and the files in this folder (by their name).",
+  "pairs": 190,
+  "schemes": {
+    "lievre": [],
+    "slate": [],
+    "slate-too-light": [
+      "paper focus / selected 2.92 < 3",
+      "paper accent / selected 2.92 < 4.5",
+      "paper on-accent / accent 4.04 < 4.5",
+      "paper accent / surface 3.90 < 4.5"
+    ],
+    "slate-bright-frame": [
+      "ink frame-line / frame 1.06 ≤ 1.2",
+      "ink frame / bg 2.09 > 1.5",
+      "ink frame / surface 1.93 > 1.25"
+    ]
+  }
+}

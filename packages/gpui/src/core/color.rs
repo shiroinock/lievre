@@ -82,6 +82,13 @@ mod tests {
     }
 
     #[test]
+    fn paints_translucent_over_like_the_typescript_check() {
+        // packages/tokens/test/scheme.test.mjs: over('#00000080', '#ffffff') is #7f7f7f.
+        let painted = Color::rgba(0x00000080).over(Color::rgba(0xffffffff));
+        assert_eq!(painted.hex(), "#7f7f7f");
+    }
+
+    #[test]
     fn matches_the_web_numbers() {
         // hunk-review#1 docs/design.md: text on success-soft in Paper is 14.70.
         let ratio = contrast(Color::rgba(0x121640ff), Color::rgba(0xddf1ebff));
