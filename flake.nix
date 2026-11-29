@@ -198,26 +198,6 @@
           default = packages.default;
           # Building lievre-gpui runs `cargo test --workspace` (packages/gpui/package.nix).
           gpui = packages.gpui;
-          # packages/gpui/src/tokens.rs must match packages/tokens/tokens.json, schemes/ and proposed/.
-          gpui-tokens =
-            pkgs.runCommand "lievre-gpui-tokens"
-              {
-                nativeBuildInputs = [ pkgs.nodejs_24 ];
-                src = lib.fileset.toSource {
-                  root = ./packages;
-                  fileset = lib.fileset.unions [
-                    ./packages/tokens/tokens.json
-                    ./packages/gpui/scripts/gen-tokens.mjs
-                    ./packages/gpui/schemes
-                    ./packages/gpui/proposed
-                    ./packages/gpui/src/tokens.rs
-                  ];
-                };
-              }
-              ''
-                node $src/gpui/scripts/gen-tokens.mjs --check
-                touch $out
-              '';
         }
       );
 

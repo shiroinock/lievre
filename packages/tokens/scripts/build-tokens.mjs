@@ -1,7 +1,9 @@
-// Generates tokens.json from the token layer in tokens.css.
+// Generates tokens.json from the token layer in tokens.css, and from it the Rust types of
+// lievre-gpui (packages/gpui/src/tokens.rs, by build-rust.mjs).
 // tokens.css is the source of truth; run `pnpm run tokens` after editing it.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { buildRust, readGpuiInputs, RUST_OUT } from './build-rust.mjs';
 
 const scopes = {
   paper: /\.lievre \{([^}]*)\}/,
@@ -52,4 +54,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       .map(([k, v]) => `${k}: ${Object.keys(v).length}`)
       .join(', '),
   );
+  const rust = buildRust(tokens, readGpuiInputs());
+  for (const warning of rust.warnings) console.warn(warning);
+  writeFileSync(RUST_OUT, rust.source);
+  console.log('packages/gpui/src/tokens.rs');
 }
