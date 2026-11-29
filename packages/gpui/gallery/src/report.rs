@@ -1,14 +1,14 @@
-//! `--report`: measures what the spike claims, with GPUI's own text system, and prints Markdown.
+//! `--report`: measures what lievre-gpui claims, with GPUI's own text system, and prints Markdown.
 //! Text is shaped in an offscreen window, the same path the components paint with.
 use gpui::{
     App, AppContext, Bounds, Font, SharedString, TextRun, Window, WindowBounds, WindowOptions,
     point, px, size,
 };
 
-use crate::core::{kinsoku, line, rules};
 use crate::samples;
-use crate::tokens::{self, text, weight};
-use crate::ui::{mono, sans};
+use lievre_gpui::core::{kinsoku, line, rules};
+use lievre_gpui::tokens::{self, text, weight};
+use lievre_gpui::ui::{mono, sans};
 
 struct Empty;
 impl gpui::Render for Empty {
@@ -34,7 +34,7 @@ pub fn run(cx: &mut App) {
     handle
         .update(cx, |_, window, cx| {
             let mut out = String::new();
-            out.push_str("# GPUI の試作の測定\n\n`lievre-gpui-spike --report` が書き出したもの。手で直さない。\n\n");
+            out.push_str("# lievre-gpui の測定\n\n`lievre-gpui-gallery --report` が書き出したもの。手で直さない。\n\n");
             fonts(&mut out, window, cx);
             metrics(&mut out, window);
             breaks(&mut out, window);

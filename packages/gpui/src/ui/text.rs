@@ -72,58 +72,70 @@ impl RenderOnce for Text {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum HeadingLevel {
-    /// `--lv-text-2xl` (the React side clamps 2xl–3xl by viewport; the spike takes 2xl).
-    Title,
-    Section,
-    Subsection,
+/// The size of a heading, after `.lv-heading--*`. Chosen apart from the outline level
+/// ([`Heading::level`]), as on the React side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum HeadingSize {
+    /// `--lv-text-base` (16px).
     Minor,
+    /// `--lv-text-lg` (18px).
+    Subsection,
+    /// `--lv-text-xl` (22px). The default.
+    #[default]
+    Section,
+    /// `--lv-text-2xl` (the React side clamps 2xl–3xl by viewport width; a window takes 2xl).
+    Title,
 }
 
-impl HeadingLevel {
-    pub fn size(&self) -> f32 {
+impl HeadingSize {
+    pub fn px(&self) -> f32 {
         match self {
-            HeadingLevel::Title => text::XL2,
-            HeadingLevel::Section => text::XL,
-            HeadingLevel::Subsection => text::LG,
-            HeadingLevel::Minor => text::BASE,
-        }
-    }
-    fn aria_level(&self) -> usize {
-        match self {
-            HeadingLevel::Title => 1,
-            HeadingLevel::Section => 2,
-            HeadingLevel::Subsection => 3,
-            HeadingLevel::Minor => 4,
+            HeadingSize::Minor => text::BASE,
+            HeadingSize::Subsection => text::LG,
+            HeadingSize::Section => text::XL,
+            HeadingSize::Title => text::XL2,
         }
     }
 }
 
 /// A heading: semibold, tight line box, proportional kana (`palt`). Letter spacing
 /// (`--lv-tracking-heading` 0.04em) has no GPUI style, so it is left out (see docs).
+///
+/// The outline level (1–6, read out as the heading level) follows the document's structure and
+/// the size follows the look; neither is derived from the other.
 #[derive(IntoElement)]
 pub struct Heading {
     content: SharedString,
-    level: HeadingLevel,
+    level: u8,
+    size: HeadingSize,
 }
 
 impl Heading {
-    pub fn new(level: HeadingLevel, content: impl Into<SharedString>) -> Self {
+    /// A level-2 heading in the `Section` size, as `<Heading>` on the React side.
+    pub fn new(content: impl Into<SharedString>) -> Self {
         Self {
             content: content.into(),
-            level,
+            level: 2,
+            size: HeadingSize::default(),
         }
+    }
+    /// The outline level, 1–6 (`h1`–`h6`). Values outside are clamped.
+    pub fn level(mut self, level: u8) -> Self {
+        self.level = level.clamp(1, 6);
+        self
+    }
+    pub fn size(mut self, size: HeadingSize) -> Self {
+        self.size = size;
+        self
     }
 }
 
 impl RenderOnce for Heading {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let size = self.level.size();
-        heading_box(size)
+        heading_box(self.size.px())
             .id(SharedString::from(format!("heading-{}", self.content)))
             .role(gpui::Role::Heading)
-            .aria_level(self.level.aria_level())
+            .aria_level(self.level as usize)
             .aria_label(self.content.clone())
             .text_color(hsla(cx.palette().text))
             .child(self.content)
@@ -168,4 +180,30 @@ fn trimmed(content: SharedString, color: Hsla, mono_ranges: &[Range<usize>]) -> 
         }
     }
     StyledText::new(content).with_runs(runs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_and_size_are_apart() {
+        // The React side: level 2 and size 'section' by default; either changes alone.
+        let h = Heading::new("見出し");
+        assert_eq!((h.level, h.size), (2, HeadingSize::Section));
+        let h = Heading::new("見出し").level(1).size(HeadingSize::Minor);
+        assert_eq!((h.level, h.size), (1, HeadingSize::Minor));
+        assert_eq!(Heading::new("見出し").level(9).level, 6);
+        assert_eq!(Heading::new("見出し").level(0).level, 1);
+        assert_eq!(
+            [
+                HeadingSize::Minor,
+                HeadingSize::Subsection,
+                HeadingSize::Section,
+                HeadingSize::Title
+            ]
+            .map(|s| s.px()),
+            [16.0, 18.0, 22.0, 28.0]
+        );
+    }
 }

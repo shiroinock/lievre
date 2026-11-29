@@ -20,8 +20,18 @@ pub enum Variant {
 pub enum Size {
     /// `--lv-control-height` (40px comfortable, 32px compact).
     Md,
-    /// 32px, padding 0 12px.
+    /// 32px, padding 0 12px, `--lv-text-sm` (13px), as `.lv-button--sm`.
     Sm,
+}
+
+impl Size {
+    /// `--lv-text-md` (14px) for `Md`, `--lv-text-sm` (13px) for `Sm`.
+    pub fn font_size(&self) -> f32 {
+        match self {
+            Size::Md => text::MD,
+            Size::Sm => text::SM,
+        }
+    }
 }
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -76,12 +86,13 @@ impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
         let p = theme.palette();
-        let (height, pad_x) = match self.size {
+        let (height, pad_x, font_size) = match self.size {
             Size::Md => (
                 theme.density.control_height,
                 theme.density.control_padding[1],
+                self.size.font_size(),
             ),
-            Size::Sm => (32.0, 12.0),
+            Size::Sm => (32.0, 12.0, self.size.font_size()),
         };
         let (bg, border, fg, hover) = if self.disabled {
             (p.surface_sunken, p.border, p.muted, p.surface_sunken)
@@ -133,8 +144,8 @@ impl RenderOnce for Button {
             .rounded(px(radius::MD))
             .border_1()
             .font(sans(weight::BOLD))
-            .text_size(px(text::MD))
-            .line_height(px(line::tight(text::MD)))
+            .text_size(px(font_size))
+            .line_height(px(line::tight(font_size)))
             .when(!transparent, |b| b.bg(hsla(bg)).border_color(hsla(border)))
             .when(transparent, |b| b.border_color(gpui::transparent_black()))
             .text_color(hsla(fg))
@@ -194,5 +205,18 @@ impl RenderOnce for Badge {
             .line_height(px(20.0))
             .whitespace_nowrap()
             .child(self.label)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_follow_lievre_css() {
+        // .lv-button: var(--lv-text-md); .lv-button--sm: var(--lv-text-sm).
+        assert_eq!(Size::Md.font_size(), 14.0);
+        assert_eq!(Size::Sm.font_size(), 13.0);
+        assert_eq!(line::tight(Size::Sm.font_size()), 20.0);
     }
 }

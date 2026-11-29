@@ -2,11 +2,11 @@
 // @lievre/react from source. Uses packages/react's own dependencies (nothing is installed here).
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { defineConfig } from '../../../packages/react/node_modules/vite/dist/node/index.js';
-import react from '../../../packages/react/node_modules/@vitejs/plugin-react/dist/index.js';
+import { defineConfig } from '../../../react/node_modules/vite/dist/node/index.js';
+import react from '../../../react/node_modules/@vitejs/plugin-react/dist/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const reactPkg = join(here, '../../../packages/react');
+const reactPkg = join(here, '../../../react');
 const dep = (name) => join(reactPkg, 'node_modules', name);
 
 export default defineConfig({
@@ -26,6 +26,6 @@ export default defineConfig({
     port: 5191,
     strictPort: true,
     host: '127.0.0.1',
-    fs: { allow: [join(here, '../../..')] },
+    fs: { allow: [join(here, '../../../..')] },
   },
 });

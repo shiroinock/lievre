@@ -3017,11 +3017,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "lievre-gpui-spike"
+name = "lievre-gpui"
+version = "0.0.0"
+dependencies = [
+ "gpui-pre",
+]
+
+[[package]]
+name = "lievre-gpui-gallery"
 version = "0.0.0"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "lievre-gpui",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

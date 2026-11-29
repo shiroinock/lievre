@@ -1,0 +1,21 @@
+[workspace]
+members = [".", "gallery"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+
+# Pinned with `=`, the same as hunk-review. Raised by hand, about once a month.
+[workspace.dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+
+[package]
+name = "lievre-gpui"
+version = "0.0.0"
+description = "lievre の部品を GPUI で描く"
+edition.workspace = true
+publish = false
+
+[dependencies]
+gpui.workspace = true

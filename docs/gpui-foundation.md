@@ -1,28 +1,28 @@
 # lievre を GPUI に広げる道
 
-lievre のデザイン言語を、GPUI（Zed の UI フレームワーク）でも組めるかを確かめた記録です。試作は [spikes/gpui](../spikes/gpui/README.md) に置きました。GPUI の版の選び方（`gpui-pre` 0.3.14）、nix でのビルド、Metal のシェーダーの避け方は、hunk-review の設計（shiroinock/hunk-review#1 の `docs/design.md`）で見極め済みのものを使い、ここでは調べ直していません。
+lievre のデザイン言語を、GPUI（Zed の UI フレームワーク）でも組めるかを確かめた記録です。試作は `spikes/gpui` に置き、そのあと crate `lievre-gpui` として [packages/gpui](../packages/gpui/README.md) に移しました（11節の 1）。下の記録の道筋は、移したあとの場所で書いています。GPUI の版の選び方（`gpui-pre` 0.3.14）、nix でのビルド、Metal のシェーダーの避け方は、hunk-review の設計（shiroinock/hunk-review#1 の `docs/design.md`）で見極め済みのものを使い、ここでは調べ直していません。
 
 - 土台は `gpui-pre` 0.3.14 だけ。gpui-kit・gpui-component は使わず、作り方を読んだだけです。
 - 画面の証跡は、アプリ自身が `Window::render_to_image` で書き出しました（画面の外に開いた窓。画面収録の権限は要らない）。
-- 測った数はすべて試作が書き出したもの（[spikes/gpui/report.md](../spikes/gpui/report.md)）で、手で写していません。
+- 測った数はすべて試作が書き出したもの（[packages/gpui/gallery/report.md](../packages/gpui/gallery/report.md)）で、手で写していません。
 
 ## 要点
 
-| 問い                                         | 答え                                                                                                                                                                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| React 版・TUI 版と同じデザイン言語で組めるか | **組める。** トークンから書き出した型だけで、ボタン・段落・見出し・タブ・印・差分の部品を描き、React 版と並べてほぼ同じ見た目になった（下の画面）                                                        |
-| 日本語の組版                                 | **行ける。ただし字間と約物の詰めは自前。** 折り返しと禁則・書体の切り替え・行の高さと字面の中央・`palt` は GPUI のままで足りた。字間（`letter-spacing`）の口が無く、約物が続くところの詰めは自前で足した |
-| 基準を GPUI でも測れるか                     | コントラスト（WCAG の 4.5:1・3:1）は、描画に依らない中核でそのまま測れる。配置の基準（DESIGN.md「余白と配置」）は、GPUI の描いた四角（`painted_quads`）で測れる見込みだが、まだ作っていない              |
-| 差分の部品                                   | 1列と左右、hunk の左の溝、溝の上端に貼りつくチェックと `+` まで描けた。全文を出し、畳む形は作っていない                                                                                                  |
-| ダークモード                                 | 既定は OS の外観に従い、開いたまま切り替わる（アプリの外観だけを替えて確かめた）。Paper・Ink とも、試作で使う組はすべて下限を超えた                                                                      |
-| nix                                          | 試作だけの flake（`spikes/gpui/flake.nix`）。aarch64-darwin で `nix build`・`nix flake check` が通った（手元の nix は sandbox が切ってあり、sandbox ありでは確かめていない）                             |
+| 問い                                         | 答え                                                                                                                                                                                                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React 版・TUI 版と同じデザイン言語で組めるか | **組める。** トークンから書き出した型だけで、ボタン・段落・見出し・タブ・印・差分の部品を描き、React 版と並べてほぼ同じ見た目になった（下の画面）                                                          |
+| 日本語の組版                                 | **行ける。ただし字間と約物の詰めは自前。** 折り返しと禁則・書体の切り替え・行の高さと字面の中央・`palt` は GPUI のままで足りた。字間（`letter-spacing`）の口が無く、約物が続くところの詰めは自前で足した   |
+| 基準を GPUI でも測れるか                     | コントラスト（WCAG の 4.5:1・3:1）は、描画に依らない中核でそのまま測れる。配置の基準（DESIGN.md「余白と配置」）は、GPUI の描いた四角（`painted_quads`）で測れる見込みだが、まだ作っていない                |
+| 差分の部品                                   | 1列と左右、hunk の左の溝、溝の上端に貼りつくチェックと `+` まで描けた。全文を出し、畳む形は作っていない                                                                                                    |
+| ダークモード                                 | 既定は OS の外観に従い、開いたまま切り替わる（アプリの外観だけを替えて確かめた）。Paper・Ink とも、試作で使う組はすべて下限を超えた                                                                        |
+| nix                                          | 直下の flake の `packages.gpui`（試作のあいだは `spikes/gpui/flake.nix`）。aarch64-darwin で `nix build`・`nix flake check` が通った（手元の nix は sandbox が切ってあり、sandbox ありでは確かめていない） |
 
 ## 1. 作り
 
 ```text
 packages/tokens/tokens.json ─┐
-spikes/gpui/schemes/*.json ──┼─ scripts/gen-tokens.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
-spikes/gpui/proposed/*.json ─┘                               │
+packages/gpui/schemes/*.json ┼─ scripts/gen-tokens.mjs ─→ src/tokens.rs（Palette・Scheme・字・余白…）
+packages/gpui/proposed/*.json ┘                               │
                                                              ▼
                           src/core（gpui に依らない）：色とコントラスト、行の高さ、テーマ、禁則、差分の形
                                                              │
@@ -52,14 +52,14 @@ spikes/gpui/proposed/*.json ─┘                               │
 
 ## 3. 基準を GPUI でも測れるか
 
-- **コントラスト**：測れる。`core::rules` に、試作の部品と差分の行が頼る組と下限（DESIGN.md の 4.5:1・3:1・選択の面の 1.3:1）を置き、`cargo test` が両方の配色と両方のテーマで確かめます。結果の表は [report.md](../spikes/gpui/report.md) の「コントラスト」。lievre#74 の `contrast-rules.json` ができたら、そのデータを読むように替えます。
+- **コントラスト**：測れる。`core::rules` に、試作の部品と差分の行が頼る組と下限（DESIGN.md の 4.5:1・3:1・選択の面の 1.3:1）を置き、`cargo test` が両方の配色と両方のテーマで確かめます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。lievre#74 の `contrast-rules.json` ができたら、そのデータを読むように替えます。
 - **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
 - **配置（上下左右の中央・余白の格子）**：まだ測っていません。GPUI の `test-support` には、描いた四角を取り出す `Window::painted_quads()` があり、React 版の `measure-alignment.js` と同じことを、部品の枠と字の位置から測れる見込みです。
 - **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。
 
 ## 4. 部品と画面の比べ
 
-左が GPUI、右が React 版（`@lievre/react` をソースから描いたもの。[spikes/gpui/compare](../spikes/gpui/compare)）。同じ文、同じ並びです。React 版にファイルのタブと下の帯は無いので、右にはありません。
+左が GPUI、右が React 版（`@lievre/react` をソースから描いたもの。[packages/gpui/gallery/compare](../packages/gpui/gallery/compare)）。同じ文、同じ並びです。React 版にファイルのタブと下の帯は無いので、右にはありません。
 
 | テーマ | lievre                                           | slate（lievre#74 の配色）                       |
 | ------ | ------------------------------------------------ | ----------------------------------------------- |
@@ -117,15 +117,15 @@ spikes/gpui/proposed/*.json ─┘                               │
 
 ## 8. nix
 
-**試作だけの flake にしました**（`spikes/gpui/flake.nix`、`flake.lock` もこのフォルダ）。
+試作のあいだは、試作だけの flake にしていました（`spikes/gpui/flake.nix`）。正式にしたときに、直下の flake の `packages.gpui`・`apps.gpui`・`devShells.gpui`・`checks.gpui`・`checks.gpui-tokens` に移しました（作り方は `packages/gpui/package.nix`）。
 
-- 直下の flake に足すと、`nix flake check` が Node のライブラリと一緒に Rust の gpui（依存がおよそ 800 個）までビルドするようになり、ほかの PR の検査が重くなる。試作は本体に入れない決まり（`spikes/`）にも合う。
-- 正式にするときは直下の flake の出力（`packages.gpui` など）に移します。
+- 直下の `nix flake check` は、Node のライブラリと一緒に Rust の gpui（依存がおよそ 700 個）までビルドします。リポジトリの CI は `nix flake check` を流していない（「Nix のハッシュ」は pnpm の依存だけを取る）ので、ほかの PR の検査は重くなりません。
+- Node のビルドの入力（`src`）からは `packages/gpui` を外しているので、Rust を変えても Node のライブラリは作り直しになりません。
 
 確かめたこと（aarch64-darwin）：
 
-- `nix build ./spikes/gpui` が通った（ビルドの中で `cargo test` の 18 件も流れる）。ビルドのログに `xcrun`・`metal` は無い（`gpui-pre-platform` の `runtime_shaders`）。
-- `nix flake check ./spikes/gpui` が通った（`tokens` が `src/tokens.rs` の書き出し忘れを見る）。
+- `nix build .#gpui` が通った（ビルドの中で `cargo test --workspace` の 20 件も流れる）。ビルドのログに `xcrun`・`metal` は無い（`gpui-pre-platform` の `runtime_shaders`）。
+- `nix flake check` が通った（`gpui-tokens` が `src/tokens.rs` の書き出し忘れを見る）。x86_64-linux・aarch64-linux は `nix flake check --all-systems --no-build` で評価まで通した。
 - **sandbox ありでは確かめていない。** 手元の nix は `sandbox = false` で、`--option sandbox true` は信頼されたユーザーでないため無視された（`ignoring the client-specified setting 'sandbox'`）。hunk-review の試しでは sandbox ありで通ったと引き継いでいるが、この flake では見ていない。正式にするときに CI（macOS のランナー）で確かめる。
 - 書体は lievre-fonts の公開のリリースから `fetchurl` で取り（`fonts.json` のハッシュで固定）、`wrapProgram --set-default LIEVRE_FONT_DIR` で渡す。ビルドの中でネットワークに出ない。
 - 実行ファイルは 9.4MB（リリースビルド）。`/usr/local`・`/opt/homebrew` を指さない。
@@ -134,7 +134,7 @@ spikes/gpui/proposed/*.json ─┘                               │
 
 ## 9. tokens.json に足す案
 
-試作の中で `spikes/gpui/proposed/tokens.json` に置き、測りました。配色（schemes/）に無いときは、ここの値で補います（lievre#74 の「既定で補う」）。
+試作の中で `packages/gpui/proposed/tokens.json` に置き、測りました。配色（schemes/）に無いときは、ここの値で補います（lievre#74 の「既定で補う」）。
 
 | トークン（案）                | Paper                      | Ink                        | 測ったこと（`text` との比）                              |
 | ----------------------------- | -------------------------- | -------------------------- | -------------------------------------------------------- |
@@ -146,13 +146,13 @@ spikes/gpui/proposed/*.json ─┘                               │
 
 ## 10. lievre#74（配色の差し込み）との関係
 
-- 配色 slate は #74 のブランチの `spikes/color-scheme/schemes/slate.json` を、`spikes/gpui/schemes/slate.json` に写しました（形は #74 のまま。読み込む側は `seed` を見ない）。書き出した `Scheme` の型は、テーマ（Paper / Ink）の両方を持つ配色で、名前も #74 に合わせています。
+- 配色 slate は #74 のブランチの `spikes/color-scheme/schemes/slate.json` を、`packages/gpui/schemes/slate.json` に写しました（形は #74 のまま。読み込む側は `seed` を見ない）。書き出した `Scheme` の型は、テーマ（Paper / Ink）の両方を持つ配色で、名前も #74 に合わせています。
 - 作っていないもの（#74 のマージのあと）：JSON から読む、足りないトークンを既定で埋める（試作では書き出すときに埋めている）、`[lievre] scheme` → `LIEVRE_SCHEME` の順で決める（試作は `LIEVRE_SCHEME` と `--scheme` だけ）。
 - 触るファイルは #74 と重なりません（`pnpm run check:overlap`）。
 
 ## 11. 正式にするなら
 
-1. **置き場所**：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
+1. **置き場所**（済み）：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。見本の窓と測りの道具は、別の crate `lievre-gpui-gallery`（`packages/gpui/gallery`）にした。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
 2. **トークン**：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
 3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の案のトークン（9節）は tokens.css に移す。
 4. **配置の検査**：`painted_quads()` と字の位置から、上下左右の中央・4px の格子を測る試験を作る（React 版の `test:layout` に当たるもの）。

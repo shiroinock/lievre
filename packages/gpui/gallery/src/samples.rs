@@ -1,5 +1,5 @@
 //! Sample texts, shared by the gallery, the line-break report and the React comparison page
-//! (spikes/gpui/compare reads the same strings from samples.json).
+//! (gallery/compare reads the same strings from samples.json).
 
 pub const PARAGRAPH: &str = "lievre は、日本語の画面を読みやすく組み立てるための、作者個人の実験的なデザインシステムです。GPUI 0.3.14 の上で、Paper と Ink の2つのテーマを同じトークンから描きます。";
 
