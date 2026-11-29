@@ -1,14 +1,17 @@
 //! The gallery window: the components on one page and the diff parts on another.
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
+    Window, canvas, div, prelude::FluentBuilder, px,
 };
 
 use crate::samples;
+use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
+use lievre_gpui::core::syntax::{Language, Syntax};
 use lievre_gpui::tokens::{self, radius, space, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
+use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
 use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
 use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::tabs::{Tab, Tabs};
@@ -20,7 +23,11 @@ use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
 pub enum Page {
     Components,
     Diff,
+    Code,
 }
+
+/// The file the code page shows (`--file`); the 9000-line sample when not given.
+pub static CODE_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 impl Page {
     #[cfg(feature = "capture")]
@@ -28,12 +35,14 @@ impl Page {
         match self {
             Page::Components => "components",
             Page::Diff => "diff",
+            Page::Code => "code",
         }
     }
     pub fn size(&self) -> (f32, f32) {
         match self {
             Page::Components => (1200.0, 1000.0),
             Page::Diff => (1200.0, 480.0),
+            Page::Code => (1200.0, 760.0),
         }
     }
 }
@@ -42,6 +51,11 @@ pub struct Gallery {
     pub page: Page,
     pub unified: Entity<DiffView>,
     pub split: Entity<DiffView>,
+    /// The code page's view, its file's name and language, and where it was last pressed.
+    pub code: Option<Entity<CodeView>>,
+    code_name: SharedString,
+    code_language: Option<Language>,
+    pressed: Option<Position>,
 }
 
 impl Gallery {
@@ -59,11 +73,48 @@ impl Gallery {
         };
         let unified = make(Layout::Unified, cx);
         let split = make(Layout::Split, cx);
-        Self {
+        let mut gallery = Self {
             page,
             unified,
             split,
+            code: None,
+            code_name: SharedString::default(),
+            code_language: None,
+            pressed: None,
+        };
+        if page == Page::Code {
+            gallery.open_code(cx);
         }
+        gallery
+    }
+
+    fn open_code(&mut self, cx: &mut Context<Self>) {
+        let (name, source) = match CODE_FILE.get() {
+            Some(path) => (
+                path.display().to_string(),
+                std::fs::read_to_string(path).unwrap_or_else(|e| format!("読めない：{e}")),
+            ),
+            None => ("sample.ts".to_string(), samples::long_ts()),
+        };
+        let t = std::time::Instant::now();
+        let language = Language::from_path(&name);
+        let syntax = language.map(Syntax::new);
+        let view = cx.new(|cx| CodeView::new(&source, syntax.as_ref(), cx));
+        crate::measure::note(&format!(
+            "{} 行を読んで色分けした（{:?}、{:.0} ms）",
+            view.read(cx).line_count(),
+            language,
+            t.elapsed().as_secs_f64() * 1000.0
+        ));
+        cx.subscribe(&view, |this, _, event, cx| {
+            let CodeViewEvent::Pressed { position, .. } = event;
+            this.pressed = Some(*position);
+            cx.notify();
+        })
+        .detach();
+        self.code_name = name.into();
+        self.code_language = language;
+        self.code = Some(view);
     }
 
     /// Scrolls the diffs so the second hunk starts above the top edge: its checkbox and "+"
@@ -314,6 +365,62 @@ fn checks(cx: &App) -> impl IntoElement {
         )
 }
 
+impl Gallery {
+    /// CodeView over the whole file, with the file's name, its size and where it was pressed.
+    fn code_page(&self, cx: &App) -> impl IntoElement {
+        let p = cx.palette();
+        let Some(view) = self.code.clone() else {
+            return div();
+        };
+        let lines = view.read(cx).line_count();
+        let info = format!(
+            "{} · {} 行 · {}",
+            self.code_name,
+            lines,
+            self.code_language
+                .map(|l| format!("{l:?}"))
+                .unwrap_or_else(|| "色分けなし".into())
+        );
+        let pressed = self
+            .pressed
+            .map(|at| format!("押した位置：{} 行 {} 桁", at.line + 1, at.column + 1))
+            .unwrap_or_else(|| "押した位置：なし".into());
+        let key = if cfg!(target_os = "macos") {
+            "⌘C"
+        } else {
+            "Ctrl+C"
+        };
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(space::S3))
+            .child(
+                div()
+                    .font(mono(weight::REGULAR))
+                    .text_size(px(text::MONO_MIN))
+                    .text_color(hsla(p.muted))
+                    .child(info),
+            )
+            .child(div().flex_1().min_h_0().child(view))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .text_size(px(text::SM))
+                    .text_color(hsla(p.muted))
+                    .child(pressed)
+                    .child(div().w(px(space::S2)))
+                    .child(Kbd::new(key))
+                    .child("コピー"),
+            )
+            // Notes the first frame for --measure.
+            .child(canvas(|_, _, _| {}, |_, _, _, cx| crate::measure::painted(cx)).size_0())
+    }
+}
+
 /// L6: names and short marks, no sentences.
 fn status_bar(cx: &App) -> impl IntoElement {
     let p = cx.palette();
@@ -386,6 +493,7 @@ impl Render for Gallery {
                     .child(column("左右", self.split.clone(), cx))
                     .into_any_element()
             }
+            Page::Code => self.code_page(cx).into_any_element(),
         };
         div()
             .size_full()
