@@ -88,6 +88,67 @@ mod tests {
     }
 }
 
+/// Hunks of one line, two of them touching (`git diff -U3` would join those, but a caller may
+/// hand them over apart), and a hunk of three lines: the gutter's checkbox and "+" must stay
+/// inside their own hunk.
+pub fn short_hunks() -> lievre_gpui::core::diff::FileDiff {
+    use Kind::{Add, Context, Del};
+    use lievre_gpui::core::diff::{FileDiff, Hunk, Kind, Row};
+    // (kind, hunk, text)
+    let lines = [
+        (Context, None, r#"import { Hunk } from "./hunk";"#),
+        (Context, None, ""),
+        (
+            Add,
+            Some(0),
+            r#"import { rename } from "node:fs/promises";"#,
+        ),
+        (Context, None, ""),
+        (Context, None, "export function key(hunk: Hunk) {"),
+        (Del, Some(1), "  const text = hunk.path + hunk.added;"),
+        (Add, Some(2), "  const text = join(hunk);"),
+        (Context, None, "  return sha256(text);"),
+        (Context, None, "}"),
+        (Context, None, ""),
+        (Context, None, "export function count(marks: Mark[]) {"),
+        (Del, Some(3), "  return marks.length;"),
+        (Add, Some(3), "  // 空の印は数えない"),
+        (Add, Some(3), "  return marks.filter(Boolean).length;"),
+        (Context, None, "}"),
+    ];
+    let (mut old, mut new) = (0, 0);
+    let rows = lines
+        .into_iter()
+        .map(|(kind, hunk, text)| {
+            old += u32::from(kind != Add);
+            new += u32::from(kind != Del);
+            Row {
+                kind,
+                old: (kind != Add).then_some(old),
+                new: (kind != Del).then_some(new),
+                text: text.into(),
+                hunk,
+            }
+        })
+        .collect();
+    let hunk = |rows, (old_start, old_len), (new_start, new_len)| Hunk {
+        rows,
+        old_start,
+        old_len,
+        new_start,
+        new_len,
+    };
+    FileDiff {
+        rows,
+        hunks: vec![
+            hunk(2..3, (2, 0), (3, 1)),
+            hunk(5..6, (5, 1), (5, 0)),
+            hunk(6..7, (5, 0), (6, 1)),
+            hunk(11..14, (10, 1), (11, 2)),
+        ],
+    }
+}
+
 /// The 9000-line TypeScript file hunk-review's trial drew (hunk-review#1 docs/design.md「試しで
 /// 確かめたこと」): 3000 small functions, the same bytes as its old.ts.
 pub fn long_ts() -> String {

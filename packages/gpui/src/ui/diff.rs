@@ -45,7 +45,11 @@ pub struct DiffView {
 
 impl DiffView {
     pub fn new(base: &str, head: &str) -> Self {
-        let diff = diff::diff(base, head, 3);
+        Self::from_diff(diff::diff(base, head, 3))
+    }
+
+    /// The same for rows and hunks that are already known.
+    pub fn from_diff(diff: FileDiff) -> Self {
         let (split, split_bands) = diff::split(&diff);
         let emphasis = diff::emphasis(&diff);
         let split_emphasis = diff::split_emphasis(&diff, &split);

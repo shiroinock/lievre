@@ -252,9 +252,10 @@ pub fn split(diff: &FileDiff) -> (Vec<SplitRow>, Vec<std::ops::Range<usize>>) {
             k += 1;
             continue;
         }
+        // Hunks that touch (a caller may hand them over) stay apart, each with its own band.
         let end = rows[k..]
             .iter()
-            .position(|r| r.kind == Kind::Context)
+            .position(|r| r.kind == Kind::Context || r.hunk != rows[k].hunk)
             .map_or(rows.len(), |p| k + p);
         let dels: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Del).collect();
         let adds: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Add).collect();
@@ -410,6 +411,37 @@ mod tests {
         assert_eq!(d.hunks[0].header(), "@@ -1,6 +1,6 @@");
         assert_eq!(d.hunks[0].label(&d.rows), "見た: 3 行 → 3 行");
         assert_eq!(d.hunks[1].label(&d.rows), "見た: 14 行 → 14〜15 行");
+    }
+
+    #[test]
+    fn touching_hunks_keep_their_own_split_bands() {
+        let row = |kind, old, new, hunk| Row {
+            kind,
+            old,
+            new,
+            text: String::new(),
+            hunk: Some(hunk),
+        };
+        let hunk = |rows| Hunk {
+            rows,
+            old_start: 1,
+            old_len: 1,
+            new_start: 1,
+            new_len: 1,
+        };
+        let d = FileDiff {
+            rows: vec![
+                row(Kind::Del, Some(1), None, 0),
+                row(Kind::Add, None, Some(1), 1),
+            ],
+            hunks: vec![hunk(0..1), hunk(1..2)],
+        };
+        let (rows, bands) = split(&d);
+        assert_eq!(bands, [0..1, 1..2]);
+        assert_eq!(
+            rows.iter().map(|r| r.hunk).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
     }
 
     #[test]
