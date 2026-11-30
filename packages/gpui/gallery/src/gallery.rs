@@ -1,7 +1,7 @@
 //! The gallery window: the components on one page and the diff parts on another.
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, canvas, div, prelude::FluentBuilder, px,
+    Window, canvas, div, px,
 };
 
 use crate::samples;
@@ -45,7 +45,7 @@ impl Page {
     pub fn size(&self) -> (f32, f32) {
         match self {
             Page::Components => (1200.0, 1000.0),
-            Page::Diff => (1200.0, 480.0),
+            Page::Diff => (1200.0, 840.0),
             Page::Code | Page::Unified => (1200.0, 760.0),
         }
     }
@@ -55,6 +55,9 @@ pub struct Gallery {
     pub page: Page,
     pub unified: Entity<DiffView>,
     pub split: Entity<DiffView>,
+    /// The diff page's short and touching hunks (samples::short_hunks), in UnifiedDiff and in
+    /// the split view.
+    short: Option<(Entity<UnifiedDiff>, Entity<DiffView>)>,
     /// The code page's view, its file's name and language, and where it was last pressed.
     pub code: Option<Entity<CodeView>>,
     code_name: SharedString,
@@ -90,6 +93,7 @@ impl Gallery {
             page,
             unified,
             split,
+            short: None,
             code: None,
             code_name: SharedString::default(),
             code_language: None,
@@ -101,6 +105,9 @@ impl Gallery {
             many_tab: 14,
             file: 0,
         };
+        if page == Page::Diff {
+            gallery.open_short_hunks(cx);
+        }
         if page == Page::Code {
             gallery.open_code(cx);
         }
@@ -108,6 +115,26 @@ impl Gallery {
             gallery.open_unified(cx);
         }
         gallery
+    }
+
+    /// The third hunk is marked as viewed: it touches the second, in the other color.
+    fn open_short_hunks(&mut self, cx: &mut Context<Self>) {
+        let diff = samples::short_hunks();
+        let mut viewed = vec![false; diff.hunks.len()];
+        viewed[2] = true;
+        let unified = cx.new(|cx| {
+            let mut view = UnifiedDiff::new(diff.clone(), cx);
+            view.show_hunks(true, cx);
+            view.set_viewed(viewed.clone(), cx);
+            view
+        });
+        let split = cx.new(|_| {
+            let mut view = DiffView::from_diff(diff);
+            view.layout = Layout::Split;
+            view.viewed = viewed;
+            view
+        });
+        self.short = Some((unified, split));
     }
 
     /// The 9000-line diff in UnifiedDiff, colored from both files.
@@ -665,6 +692,37 @@ impl Gallery {
     }
 }
 
+/// One-line and touching hunks, in both views: every row is in view.
+fn short_hunks(
+    unified: Entity<UnifiedDiff>,
+    split: Entity<DiffView>,
+    cx: &App,
+) -> impl IntoElement {
+    let rows = unified.read(cx).row_count() as f32;
+    let column = |title: &'static str, view: gpui::AnyElement| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(space::S3))
+            .child(Heading::new(title).level(2).size(HeadingSize::Minor))
+            .child(
+                div()
+                    .h(px(rows * lievre_gpui::ui::diff::ROW + 2.0))
+                    .child(view),
+            )
+    };
+    div()
+        .flex()
+        .gap(px(space::S4))
+        .child(column(
+            "1行の hunk（UnifiedDiff）",
+            unified.into_any_element(),
+        ))
+        .child(column("1行の hunk（試作の左右）", split.into_any_element()))
+}
+
 /// L6: names and short marks, no sentences.
 fn status_bar(cx: &App) -> impl IntoElement {
     let p = cx.palette();
@@ -730,11 +788,26 @@ impl Render for Gallery {
                                 .child(view),
                         )
                 };
+                let note = Text::new("hunk の上端が画面の外でも、チェックと + は上端に貼りつく。")
+                    .size(TextSize::Small)
+                    .muted();
                 div()
                     .flex()
+                    .flex_col()
                     .gap(px(space::S4))
-                    .child(column("1列", self.unified.clone(), cx))
-                    .child(column("左右", self.split.clone(), cx))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(space::S4))
+                            .child(column("1列", self.unified.clone(), cx))
+                            .child(column("左右", self.split.clone(), cx)),
+                    )
+                    .child(note)
+                    .children(
+                        self.short.as_ref().map(|(unified, split)| {
+                            short_hunks(unified.clone(), split.clone(), cx)
+                        }),
+                    )
                     .into_any_element()
             }
             Page::Code => self.code_page(cx).into_any_element(),
@@ -757,12 +830,5 @@ impl Render for Gallery {
                     .absolute()
                     .size_0(),
             )
-            .when(self.page == Page::Diff, |el| {
-                el.child(
-                    Text::new("2つ目の hunk の上端は画面の外。チェックと + は上端に貼りつく。")
-                        .size(TextSize::Small)
-                        .muted(),
-                )
-            })
     }
 }

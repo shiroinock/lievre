@@ -11,7 +11,7 @@ use gpui::{
     prelude::FluentBuilder, px, uniform_list,
 };
 
-use super::checkbox::GutterCheckbox;
+use super::checkbox::{GUTTER_TARGET, GutterCheckbox};
 use super::{ActiveTheme, hsla, mono, sans};
 use crate::core::diff::{self, FileDiff, Kind, SplitRow};
 use crate::core::line;
@@ -19,8 +19,10 @@ use crate::tokens::{Palette, radius, text, weight};
 
 /// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
 pub const ROW: f32 = 24.0;
-/// The hunk gutter: wide enough for a 24×24 target (WCAG 2.5.8).
-pub const GUTTER: f32 = super::checkbox::GUTTER_TARGET;
+/// The hunk gutter: the checkbox and "+" side by side, each a 24×24 target (WCAG 2.5.8).
+pub const GUTTER: f32 = 2.0 * GUTTER_TARGET;
+// The controls are one row high, so a one-line hunk holds them.
+const _: () = assert!(GUTTER_TARGET <= ROW);
 const NUMBER: f32 = 4.0 * 7.2 + 12.0;
 const SIGN: f32 = 2.0 * 7.2;
 
@@ -45,7 +47,11 @@ pub struct DiffView {
 
 impl DiffView {
     pub fn new(base: &str, head: &str) -> Self {
-        let diff = diff::diff(base, head, 3);
+        Self::from_diff(diff::diff(base, head, 3))
+    }
+
+    /// The same for rows and hunks that are already known.
+    pub fn from_diff(diff: FileDiff) -> Self {
         let (split, split_bands) = diff::split(&diff);
         let emphasis = diff::emphasis(&diff);
         let split_emphasis = diff::split_emphasis(&diff, &split);
@@ -252,8 +258,9 @@ pub(crate) struct Band {
     pub viewed: bool,
 }
 
-/// The checkbox and "+" at the top of each hunk's band, drawn over the list. They stick to the
-/// top of the viewport while the hunk scrolls past, and are pushed up by the hunk's end.
+/// The checkbox and "+", side by side on the first row of each hunk's band, drawn over the list.
+/// They stick to the top of the viewport while the hunk scrolls past, are pushed up by the hunk's
+/// end, and never leave their hunk.
 pub(crate) struct Gutter {
     bands: Vec<Band>,
     /// The checkbox of hunk `.0` was set to `.1`.
@@ -268,9 +275,6 @@ impl Gutter {
         }
     }
 }
-
-/// Checkbox + comment button, stacked.
-const CONTROLS: f32 = 2.0 * GUTTER;
 
 impl UniformListDecoration for Gutter {
     fn compute(
@@ -297,14 +301,17 @@ impl UniformListDecoration for Gutter {
             .w(bounds.size.width)
             .h(px(count as f32 * h));
         for (i, band) in self.bands.iter().enumerate() {
-            if band.rows.end <= visible.start || band.rows.start >= visible.end {
+            // A hunk without rows has nowhere to hold the controls.
+            if band.rows.is_empty()
+                || band.rows.end <= visible.start
+                || band.rows.start >= visible.end
+            {
                 continue;
             }
             let top = band.rows.start as f32 * h;
             let bottom = band.rows.end as f32 * h;
-            // sticky: pinned to the viewport's top, never past the band's end (unless the
-            // band is shorter than the controls).
-            let y = top.max(offset).min((bottom - CONTROLS).max(top));
+            // sticky: pinned to the viewport's top, never past the band's end.
+            let y = top.max(offset).min(bottom - GUTTER_TARGET);
             let on_toggle = self.on_toggle.clone();
             let toggle =
                 move |checked: bool, _: &mut Window, cx: &mut App| on_toggle(i, checked, cx);
@@ -321,7 +328,6 @@ impl UniformListDecoration for Gutter {
             layer = layer.child(
                 controls
                     .flex()
-                    .flex_col()
                     .child(
                         GutterCheckbox::new(("hunk-check", i), band.label.clone())
                             .checked(band.viewed)
@@ -342,7 +348,8 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         .aria_label("コメント")
         .focusable()
         .tab_stop(true)
-        .size(px(GUTTER))
+        .flex_none()
+        .size(px(GUTTER_TARGET))
         .flex()
         .items_center()
         .justify_center()

@@ -10,6 +10,11 @@
 //! 字の系は OS のもの（macOS は CoreText）を使う。書体は `$LIEVRE_FONT_DIR` から読み、
 //! 無ければ止まる（システムの書体で測っても、書体の側で直した中央そろえを確かめられないため）。
 //! macOS の platform（AppKit）は主スレッドで作るので、試験の枠（harness）を使わずに main で流す。
+/// 見本の窓と同じ見本で測る。
+#[allow(dead_code)]
+#[path = "../src/samples.rs"]
+mod samples;
+
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -23,7 +28,7 @@ use lievre_gpui::core::line;
 use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
-use lievre_gpui::ui::checkbox::{self, Checkbox, GutterCheckbox};
+use lievre_gpui::ui::checkbox::{self, Checkbox, GUTTER_TARGET, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
 use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
@@ -483,8 +488,8 @@ fn layout_switch(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
-/// 差分の溝（DESIGN.md「余白と配置」5）：チェックの 16px の箱は 24px の溝の左右の中央と、
-/// hunk の1行目の上下の中央に置く。コメントの「+」は溝の左右の中央。
+/// 差分の溝（DESIGN.md「余白と配置」5）：hunk の1行目にチェックと「+」を横に並べる。チェックの
+/// 16px の箱は左の 24px の左右の中央と1行目の上下の中央に、「+」は右の 24px の左右の中央に置く。
 fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
     let base: String = (1..=30).map(|i| format!("行 {i}\n")).collect();
     let head = base
@@ -532,7 +537,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             name: format!("差分の溝 hunk {h} のチェック"),
             height: b.size.height,
             l: b.origin.x - gutter_left,
-            r: gutter_left + GUTTER - (b.origin.x + b.size.width),
+            r: gutter_left + GUTTER_TARGET - (b.origin.x + b.size.width),
             t: b.origin.y - row_top,
             b: row_top + ROW - (b.origin.y + b.size.height),
             problems: Vec::new(),
@@ -541,21 +546,22 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
         rows.push(row);
 
         // 「+」は英字なので、上下は日本語の字面の枠では測らない（左右だけ）。
+        let cell_left = gutter_left + GUTTER_TARGET;
         let plus = shot
             .lines
             .iter()
             .find(|l| {
-                l.left >= gutter_left
+                l.left >= cell_left
                     && l.right <= gutter_left + GUTTER
-                    && l.underline > row_top + ROW
-                    && l.underline < row_top + 2.0 * ROW
+                    && l.underline > row_top
+                    && l.underline < row_top + ROW
             })
             .copied()
-            .unwrap_or_else(|| panic!("hunk {h} の「+」が溝に無い（{:?}）", shot.lines));
+            .unwrap_or_else(|| panic!("hunk {h} の「+」がチェックの右に無い（{:?}）", shot.lines));
         let mut row = Row {
             name: format!("差分の溝 hunk {h} の「+」（左右だけ）"),
             height: ROW,
-            l: plus.left - gutter_left,
+            l: plus.left - cell_left,
             r: gutter_left + GUTTER - plus.right,
             t: 0.0,
             b: 0.0,
@@ -563,6 +569,176 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
         };
         center_rules(&mut row, true, false);
         rows.push(row);
+    }
+}
+
+/// 1行の hunk と隣り合う hunk（samples::short_hunks）：チェックと「+」の押せる範囲（フォーカスの
+/// 輪郭の 24px 四方）は横に並び、自分の hunk の中に収まって、互いに重ならない。流したときも、
+/// hunk の中で画面の上端に貼りつき、hunk の下端で押し上がる。
+fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (what, layout) in [
+        ("UnifiedDiff", None),
+        ("試作の1列", Some(diff_ui::Layout::Unified)),
+        ("試作の左右", Some(diff_ui::Layout::Split)),
+    ] {
+        let diff = samples::short_hunks();
+        // 流せる行の数（左右は消した行と足した行が並ぶので、1列より少ない）。
+        let (view, scroll, bands, count) = bench.cx.update(|_, cx| match layout {
+            None => {
+                let view = cx.new(|cx| {
+                    let mut v = UnifiedDiff::new(diff.clone(), cx);
+                    v.show_hunks(true, cx);
+                    v
+                });
+                let scroll = view.read(cx).scroll.clone();
+                let bands: Vec<_> = diff.hunks.iter().map(|h| h.rows.clone()).collect();
+                (gpui::AnyView::from(view), scroll, bands, diff.rows.len())
+            }
+            Some(layout) => {
+                let view = cx.new(|_| {
+                    let mut v = DiffView::from_diff(diff.clone());
+                    v.layout = layout;
+                    v
+                });
+                let v = view.read(cx);
+                let scroll = v.scroll.clone();
+                let bands: Vec<_> = (0..v.diff.hunks.len()).map(|h| v.band(h)).collect();
+                let count = match layout {
+                    diff_ui::Layout::Unified => diff.rows.len(),
+                    diff_ui::Layout::Split => lievre_gpui::core::diff::split(&diff).0.len(),
+                };
+                (gpui::AnyView::from(view), scroll, bands, count)
+            }
+        });
+        let draw = |height: f32| {
+            let view = view.clone();
+            move |_: &mut Window, _: &mut App| {
+                div()
+                    .w(px(640.0))
+                    .h(px(height + 2.0))
+                    .child(view.clone())
+                    .into_any_element()
+            }
+        };
+
+        // 全部の行が見える高さで、Tab の順にフォーカスを回し、輪郭の四角を集める。
+        let all = diff.rows.len() as f32 * ROW;
+        bench.shoot(draw(all));
+        bench.cx.simulate_keystrokes("tab");
+        let mut targets: Vec<Bounds<f32>> = Vec::new();
+        let mut list = Bounds::default();
+        for _ in 0..2 * bands.len() + 1 {
+            bench.cx.update(|window, cx| window.focus_next(cx));
+            let shot = bench.shoot(draw(all));
+            list = inner(&largest(&shot.quads).expect("差分の枠"));
+            for q in &shot.quads {
+                if q.border == 2.0
+                    && q.bounds.size == size(GUTTER_TARGET, GUTTER_TARGET)
+                    && !targets.contains(&q.bounds)
+                {
+                    targets.push(q.bounds);
+                }
+            }
+        }
+        let mut problems = Vec::new();
+        if targets.len() != 2 * bands.len() {
+            problems.push(format!(
+                "フォーカスの回る操作が {} 個（{} 個のはず）：{targets:?}",
+                targets.len(),
+                2 * bands.len()
+            ));
+        }
+        for (i, target) in targets.iter().enumerate() {
+            // Tab の順は、hunk ごとにチェック、「+」。
+            let (h, side) = (i / 2, i % 2);
+            let Some(band) = bands.get(h) else { break };
+            let top = list.origin.y + band.start as f32 * ROW;
+            let bottom = list.origin.y + band.end as f32 * ROW;
+            if target.origin.y < top || target.origin.y + target.size.height > bottom {
+                problems.push(format!(
+                    "hunk {h} の操作 {target:?} が hunk（{top}〜{bottom}px）の外に出る"
+                ));
+            }
+            let want = gpui::point(list.origin.x + side as f32 * GUTTER_TARGET, top);
+            if target.origin != want {
+                problems.push(format!(
+                    "hunk {h} の{}が {:?}（1行目に横に並べると {want:?}）",
+                    ["チェック", "「+」"][side],
+                    target.origin
+                ));
+            }
+            for other in &targets[..i] {
+                if target.intersects(other) {
+                    problems.push(format!("操作が重なる：{other:?} と {target:?}"));
+                }
+            }
+        }
+        rows.push(Row {
+            name: format!("溝 {what} 1行・隣り合う hunk の操作"),
+            height: GUTTER_TARGET,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+
+        // 2 行の高さで 6px ずつ末尾まで流し（3行の hunk も下端で押し上がって出ていく）、
+        // チェックの箱（まわり 4px までが押せる範囲）の位置を見る。
+        let viewport = 2.0 * ROW;
+        let max = count as f32 * ROW - viewport;
+        let mut problems = Vec::new();
+        let mut offset = 0.0;
+        while offset <= max {
+            bench.shoot(draw(viewport));
+            let handle = scroll.0.borrow().base_handle.clone();
+            handle.set_offset(gpui::point(px(0.0), px(-offset)));
+            let shot = bench.shoot(draw(viewport));
+            assert_eq!(f32::from(handle.offset().y), -offset, "{what} が流れない");
+            let list = inner(&largest(&shot.quads).expect("差分の枠"));
+            let boxes: Vec<Bounds<f32>> = shot
+                .quads
+                .iter()
+                .filter(|q| q.bounds.size == size(16.0, 16.0))
+                .map(|q| q.bounds)
+                .collect();
+            let mut seen = 0;
+            for (h, band) in bands.iter().enumerate() {
+                let top = band.start as f32 * ROW;
+                let bottom = band.end as f32 * ROW;
+                // 上端に貼りつき、下端から1行より下へは行かない。
+                let y = top.max(offset).min(bottom - GUTTER_TARGET);
+                let screen = list.origin.y + y - offset;
+                // 画面に少しも出ない箱は描かれない。
+                if screen + 20.0 <= list.origin.y || screen + 4.0 >= list.origin.y + viewport {
+                    continue;
+                }
+                seen += 1;
+                let want = gpui::point(list.origin.x + 4.0, screen + 4.0);
+                if !boxes.iter().any(|b| b.origin == want) {
+                    problems.push(format!(
+                        "{offset}px 流すと hunk {h} のチェックが {want:?} に無い（{boxes:?}）"
+                    ));
+                }
+            }
+            if boxes.len() != seen {
+                problems.push(format!(
+                    "{offset}px 流すとチェックの箱が {} 個（見えるのは {seen} 個）：{boxes:?}",
+                    boxes.len()
+                ));
+            }
+            offset += 6.0;
+        }
+        problems.truncate(3);
+        rows.push(Row {
+            name: format!("溝 {what} 流して貼りつく"),
+            height: GUTTER_TARGET,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
     }
 }
 
@@ -1036,7 +1212,7 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
                 name: "UnifiedDiff 溝あり hunk のチェック".into(),
                 height: b.size.height,
                 l: b.origin.x - list.origin.x,
-                r: list.origin.x + GUTTER - (b.origin.x + b.size.width),
+                r: list.origin.x + GUTTER_TARGET - (b.origin.x + b.size.width),
                 t: b.origin.y - row_top,
                 b: row_top + ROW - (b.origin.y + b.size.height),
                 problems: Vec::new(),
@@ -1690,6 +1866,7 @@ fn main() -> ExitCode {
     file_list_zero_height(&mut bench, &mut rows);
     layout_switch(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
+    gutter_short_hunks(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
