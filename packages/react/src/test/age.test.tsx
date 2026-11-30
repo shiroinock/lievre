@@ -63,6 +63,35 @@ describe('Age: faded inks keep WCAG AA', () => {
     expect(hue).toBeLessThan(275);
   });
 
+  it('keeps the code colors over 4.5:1 on the faded word emphasis, without limiting the fade', () => {
+    const inks = [...FADE_GROUPS.code.names, 'code-variable', 'code-punctuation'];
+    const emphasis = [
+      ['diff-add-emphasis', 'success-soft'],
+      ['diff-del-emphasis', 'danger-soft'],
+    ];
+    // The same tokens with an emphasis no code color can be read on as it is.
+    const hostile = structuredClone(tokens) as unknown as Record<
+      string,
+      Record<string, { $value: string }>
+    >;
+    for (const theme of THEMES) for (const [bg] of emphasis) hostile[theme][bg].$value = '#808080';
+    for (const config of [...presets, loudest])
+      for (const theme of THEMES)
+        for (const level of levels) {
+          const { set, amount } = agedTokens(config, tokens, theme, level);
+          expect(agedTokens(config, hostile, theme, level).amount).toBe(amount);
+          for (const [bg, row] of emphasis) {
+            const where = `${config.preset} ${theme} ${level} ${bg}`;
+            for (const fg of inks)
+              expect(ratio(resolve(set, fg), resolve(set, bg)), `${where} ${fg}`).toBeGreaterThan(
+                4.5,
+              );
+            // The emphasis still shows against the row it lies on.
+            expect(ratio(resolve(set, bg), resolve(set, row)), where).toBeGreaterThan(1.1);
+          }
+        }
+  });
+
   it('fades every colour token a part can read, so nothing stays fresh beside faded parts', () => {
     const colours = new Set(
       THEMES.flatMap((theme) => {

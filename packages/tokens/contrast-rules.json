@@ -132,6 +132,26 @@
     {"fg": "code-punctuation", "bg": "surface-raised", "above": 4.5, "rule": "コードの色分け"},
     {"fg": "code-punctuation", "bg": "success-soft", "above": 4.5, "rule": "コードの色分け"},
     {"fg": "code-punctuation", "bg": "danger-soft", "above": 4.5, "rule": "コードの色分け"},
-    {"fg": "code-punctuation", "bg": "selected", "above": 4.5, "rule": "コードの色分け"}
+    {"fg": "code-punctuation", "bg": "selected", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "text", "bg": "diff-add-emphasis", "above": 4.5, "rule": "差分の語の強調の文字"},
+    {"fg": "text", "bg": "diff-del-emphasis", "above": 4.5, "rule": "差分の語の強調の文字"},
+    {"fg": "code-keyword", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-keyword", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-string", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-string", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-number", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-number", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-comment", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-comment", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-function", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-function", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-type", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-type", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-constant", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-constant", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-variable", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-variable", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-punctuation", "bg": "diff-add-emphasis", "above": 4.5, "rule": "コードの色分け"},
+    {"fg": "code-punctuation", "bg": "diff-del-emphasis", "above": 4.5, "rule": "コードの色分け"}
   ]
 }

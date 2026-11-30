@@ -38,7 +38,7 @@ pub fn run(cx: &mut App) {
             fonts(&mut out, window, cx);
             metrics(&mut out, window);
             breaks(&mut out, window);
-            out.push_str("## コントラスト\n\n`packages/tokens/contrast-rules.json` の組（と `src/core/rules.rs` の案のトークンの組）を、配色とテーマごとに測った（WCAG 2.x）。太字は下限に届かないもの。\n\n");
+            out.push_str("## コントラスト\n\n`packages/tokens/contrast-rules.json` の組を、配色とテーマごとに測った（WCAG 2.x）。太字は下限に届かないもの。\n\n");
             out.push_str(&rules::report(tokens::SCHEMES));
             print!("{out}");
         })

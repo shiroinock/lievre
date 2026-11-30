@@ -15,6 +15,8 @@
       --lv-danger-soft: #f9e6df;
       --lv-info-soft: #e9ebf2;
       --lv-skeleton: #dfdfe2;
+      --lv-diff-add-emphasis: #c4e1d2;
+      --lv-diff-del-emphasis: #f0cdc2;
       --lv-frame: #2a3eb4;
       --lv-frame-hover: #3a4ac0;
       --lv-frame-inset: #202f89;
@@ -66,6 +68,8 @@
       --lv-danger-soft: #42241d;
       --lv-info-soft: #212d4f;
       --lv-skeleton: #2a2e50;
+      --lv-diff-add-emphasis: #2f5142;
+      --lv-diff-del-emphasis: #63352c;
       --lv-frame: #1c1e45;
       --lv-frame-hover: #292c5d;
       --lv-frame-inset: #121432;
@@ -117,6 +121,8 @@
       --lv-danger-soft: #f8e7dc;
       --lv-info-soft: #ecebe9;
       --lv-skeleton: #e2dfda;
+      --lv-diff-add-emphasis: #cedecd;
+      --lv-diff-del-emphasis: #edd2c5;
       --lv-frame: #364a90;
       --lv-frame-hover: #45549c;
       --lv-frame-inset: #29386d;
@@ -168,6 +174,8 @@
       --lv-danger-soft: #3e271d;
       --lv-info-soft: #282e40;
       --lv-skeleton: #2e3042;
+      --lv-diff-add-emphasis: #3b4f3f;
+      --lv-diff-del-emphasis: #5c3a2e;
       --lv-frame: #202136;
       --lv-frame-hover: #2e2f4b;
       --lv-frame-inset: #161626;

@@ -1,6 +1,6 @@
 {
   "$description": "What checking each sample scheme must give, on both sides (scheme.mjs and lievre-gpui's core::rules): the number of pairs measured, and the failed pairs as failureLine lines in rule order, Paper first. The samples are the default scheme (lievre, from tokens.json), the built-in slate, and the files in this folder (by their name).",
-  "pairs": 262,
+  "pairs": 302,
   "schemes": {
     "lievre": [],
     "slate": [],
