@@ -712,8 +712,8 @@ fn short_hunks(unified: Entity<UnifiedDiff>, split: Entity<DiffView>) -> impl In
     div()
         .flex()
         .gap(px(space::S4))
-        .child(column("1行の hunk（1列）", unified.into_any_element()))
-        .child(column("1行の hunk（左右）", split.into_any_element()))
+        .child(column("1行の hunk（UnifiedDiff）", unified.into_any_element()))
+        .child(column("1行の hunk（試作の左右）", split.into_any_element()))
 }
 
 /// L6: names and short marks, no sentences.
