@@ -31,7 +31,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `l
 - 面のトークン（`--lv-bg`・`--lv-surface*`・`--lv-frame*`・`--lv-on-frame*`）を `@layer lievre.tokens` の外で定義すると、stylelint の `lievre/surface-tokens` が止める。
 - コントラストの検査は3か所に分かれている。Web は `packages/react/src/test/contrast.test.tsx`（`tokens.json` の値で測る）、端末は `packages/tui/src/core/palette.ts` の `PAIRS`（256 色に落とすときにも使う）、GPUI は `packages/gpui/src/core/rules.rs` の `RULES`（タブの線と差分の行の組を持つ）。（あとの作業で、Web と GPUI は 2.1 節の `contrast-rules.json` を読むように替えた。端末の `PAIRS` はまだ別。）
 - `@lievre/tui` は `tokens.json` を import して、`hex(theme, name)` で色を引く。
-- GPUI 版は `packages/gpui`（crate `lievre-gpui`）にある。`pnpm run tokens` が `src/tokens.rs` に色の `Palette` と配色の `Scheme`（`LIEVRE`・`SLATE`）を書き出す。`SLATE` の元は `packages/gpui/schemes/slate.json`（この設計の試作の `slate.json` を写したもの。足りない色は 1.3 節の b のとおり既定で補う）。見本の窓は `--scheme` と `LIEVRE_SCHEME` で配色を選べる。設定ファイルの `[lievre] scheme` と、JSON を実行時に読むのはまだ無い。（あとの作業で、slate は `@lievre/tokens` の `schemes/` に移し、JSON を実行時に読む `core::schemes` を足した。）差分の語の強調などの案のトークンは `packages/gpui/proposed/tokens.json` に置いている。配色の差し込みは、この作りを `@lievre/tokens` の正に寄せる形で進める（3.3 節）。
+- GPUI 版は `packages/gpui`（crate `lievre-gpui`）にある。`pnpm run tokens` が `src/tokens.rs` に色の `Palette` と配色の `Scheme`（`LIEVRE`・`SLATE`）を書き出す。`SLATE` の元は `packages/gpui/schemes/slate.json`（この設計の試作の `slate.json` を写したもの。足りない色は 1.3 節の b のとおり既定で補う）。見本の窓は `--scheme` と `LIEVRE_SCHEME` で配色を選べる。設定ファイルの `[lievre] scheme` と、JSON を実行時に読むのはまだ無い。（あとの作業で、slate は `@lievre/tokens` の `schemes/` に移し、JSON を実行時に読む `core::schemes` を足した。）差分の語の強調などの案のトークンは `packages/gpui/proposed/tokens.json` に置いている。（あとの作業で、語の強調の地は tokens.css に移し、案に残るのは `diff-filler` だけ。）配色の差し込みは、この作りを `@lievre/tokens` の正に寄せる形で進める（3.3 節）。
 
 言葉の決まり：この文書では、Paper と Ink を **テーマ**、両方のテーマの色の値をひとまとめにしたものを **配色** と呼びます。今のリポジトリでは Storybook のツールバーやデモの切り替えで、Paper / Ink を「配色」と呼んでいる所があります（`packages/react/.storybook/preview.tsx`、`App.tsx` の `aria-label`、`docs/quality-gate.md`）。そちらは「テーマ」に言い換えます（決めたこと 1）。
 
@@ -130,7 +130,7 @@ lievre 全体（`tokens.json`、`@lievre/react`、`@lievre/tui`、GPUI 版の `l
 DESIGN.md の約束（文字は 4.5:1、操作の輪郭とフォーカスは 3:1、選択の面は面と 1.3:1・ホバーの面と 1.15:1 など）を、組と下限のデータにします。
 
 - 置き場所は `@lievre/tokens` の `contrast-rules.json`（試作は `spikes/color-scheme/rules.mjs`）。`{ "fg": "on-accent", "bg": "accent", "min": 4.5, "rule": "主な操作の文字" }` を並べる。
-- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS`、GPUI の `rules.rs` を合わせると、重なりを除いて1モードに 94 組（`rules.rs` にしかないのは、タブの線 `accent / bg`、差分の行の `text`・`subtle` / `success-soft`・`danger-soft`、`selected / surface-raised` の 6 組）。これに、決めたこと 9 で足す暗いテーマの枠の 2 組（4.1 節）を Ink にだけ足し、両方で 190 組。`rules.rs` の `diff-*-emphasis` の組は、案のトークンを配色に足すとき（3.3 節）に一緒に足す。
+- 今の `contrast.test.tsx`（経年を除く部分）と、TUI の `PAIRS`、GPUI の `rules.rs` を合わせると、重なりを除いて1モードに 94 組（`rules.rs` にしかないのは、タブの線 `accent / bg`、差分の行の `text`・`subtle` / `success-soft`・`danger-soft`、`selected / surface-raised` の 6 組）。これに、決めたこと 9 で足す暗いテーマの枠の 2 組（4.1 節）を Ink にだけ足し、両方で 190 組。`rules.rs` の `diff-*-emphasis` の組は、案のトークンを配色に足すとき（3.3 節）に一緒に足す（あとの作業で足した）。
 - React のテスト、TUI、ツール、GPUI（Rust）が同じデータを読む。今の `contrast.test.tsx` は、このデータを全部の配色（`schemes/*.json`）にかけるテストに置き換える。組を足すのは1か所で済み、Web と端末で答えが食い違わない。
 - 経年の試作の組（汚れた地の上の文字など）は `contrast.test.tsx` に残し、既定の配色だけにかける（決めたこと 6）。
 - 色相の約束（選択に緑を使わない、`accent` と `success` を見分けられる）は、コントラストでは決められない。ツールでは、`accent` と `success` の OKLCH の色相が 40° 以内なら警告だけを出す。
@@ -212,7 +212,7 @@ lievre-scheme table lievre slate.json   # 組ごとのコントラストの表�
 
 - 配色の JSON は `@lievre/tokens` の `schemes/*.json` を1つの正にする。`packages/gpui/schemes/slate.json` は消し、`pnpm run tokens` が `@lievre/tokens` の `schemes/` から `src/tokens.rs` の `Scheme` を書き出す。既定の配色は今と同じく `tokens.json` から。
 - 組と下限は `rules.rs` の `RULES` をやめ、`contrast-rules.json` から `src/tokens.rs` に書き出す（2.1 節の 94 組には `rules.rs` の組を入れてある）。比の計算（`core::color::contrast`）は Rust のまま。
-- 案のトークン（`proposed/tokens.json` の `diff-*` など）は、`tokens.css` に足すときに配色のトークンにする。足すときは既定の配色と `slate` の両方の値を決め、`rules.rs` の `diff-*-emphasis` の組を 2.1 節のデータに移す。それまでは今と同じく `lievre-gpui` の中の案のまま。
+- 案のトークン（`proposed/tokens.json` の `diff-*` など）は、`tokens.css` に足すときに配色のトークンにする。足すときは既定の配色と `slate` の両方の値を決め、`rules.rs` の `diff-*-emphasis` の組を 2.1 節のデータに移す。それまでは今と同じく `lievre-gpui` の中の案のまま。（あとの作業で、語の強調の地の2色と組は移し、案に残るのは `diff-filler` だけ。）
 - 設定の `[lievre] scheme` と、JSON を実行時に読む口（3.4 節の探す順）を足す。読んだ JSON は serde で `Scheme` にし、Rust の検査にかける。落ちれば既定に戻し、標準エラーに1行。
 - TypeScript と Rust で答えが食い違わないよう、`@lievre/tokens` に、通る配色と落ちる配色の見本と、期待する結果（落ちる組と比を小数2桁で）を置き、両方のテストが同じ見本を読む。
 - 配色は外観の切り替え（`observe_window_appearance`）と同じ口で差し替える。配色を替えたら、テーマの global を差し替えて `cx.refresh_windows()`。設定のファイルを見張って、開いたまま替えるのは後でよい。

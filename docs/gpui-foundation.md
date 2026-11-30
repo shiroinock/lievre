@@ -62,7 +62,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 
 ## 3. 基準を GPUI でも測れるか
 
-- **コントラスト**：測れる。組と下限は `@lievre/tokens` の `contrast-rules.json`（[color-scheme.md](color-scheme.md) の 2.1 節）で、`pnpm run tokens` が `src/tokens.rs` の `RULES` に書き出し、`core::rules` が測ります。`cargo test` が両方の配色と両方のテーマで確かめ、`@lievre/tokens/scheme` と同じ見本（`packages/tokens/fixtures/contrast/`）で同じ答えになることも確かめます。案のトークンの組だけは `core::rules` に置きます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。
+- **コントラスト**：測れる。組と下限は `@lievre/tokens` の `contrast-rules.json`（[color-scheme.md](color-scheme.md) の 2.1 節）で、`pnpm run tokens` が `src/tokens.rs` の `RULES` に書き出し、`core::rules` が測ります。`cargo test` が両方の配色と両方のテーマで確かめ、`@lievre/tokens/scheme` と同じ見本（`packages/tokens/fixtures/contrast/`）で同じ答えになることも確かめます。結果の表は [report.md](../packages/gpui/gallery/report.md) の「コントラスト」。
 - **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
 - **配置（上下左右の中央・操作の高さと余白）**：測れる。`packages/gpui/gallery/tests/layout.rs` が、部品を GPUI のテスト用の窓に描き、描いたものから React 版の `measure-alignment.js` と同じ距離（枠の内側から字までの `l` `r` `t` `b`）を測ります（[packages/gpui/README.md](../packages/gpui/README.md) の「配置の検査」）。
   - 箱は `Window::painted_quads()` の四角。字の位置は GPUI に取り出す口が無いので、外側の div に下線を付け、部品の中の字が継いだ下線（`Window::painted_underlines()`）の左端・幅・高さから、送りの範囲とベースラインを出します。上下は日本語の字面の枠で、左右は送りの範囲で測ります（React 版の左右は墨）。
@@ -105,7 +105,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 - **hunk の溝**：行番号のさらに左の 24px の帯。各行が自分の分の帯を描くので、積み重なって hunk の高さいっぱいになります。見ていない hunk は `surface-sunken`、見た hunk は `selected` の地と左端の `accent` の線。`@@` の行は無く、範囲はチェックの読み上げの名前（変えた行だけ。例：`見た: 14 行 → 14〜15 行`）とツールチップ（`-U3` の範囲。例：`@@ -11,7 +11,8 @@`）だけです。
 - **sticky**：チェックと `+` は行の中に描かず、`uniform_list` の `UniformListDecoration` で、リストの上に重ねる層として描きます。上端の位置は `max(hunk の上端, 画面の上端)` を `hunk の下端 − 操作の高さ` で頭打ちにしたものです。注意：GPUI がこの層に渡す `bounds` は、スクロールの分だけもうずらしてあります（内容の座標）。画面の座標のつもりで計算すると、操作が見えなくなります。
 - **チェックボックス（L10）**：見せるのは 16px の箱で、押せる範囲は 24px 四方（WCAG 2.5.8）。名前は必ず付けます。
-- **語の強調**：変わった行の組の、間の違うところに案のトークン（`diff-add-emphasis`・`diff-del-emphasis`）の地を付けます。組にするのは、半分以上が同じままの行どうしだけです（上から順に組にすると、書き直した行が端から端まで塗られたため）。1列では、一続きの変更の中で似た行を探して組にし、左右では、隣に並んだ行どうしだけを比べます（離れた行の強調が隣に出ないように）。
+- **語の強調**：変わった行の組の、間の違うところにトークン `diff-add-emphasis`・`diff-del-emphasis`（9節）の地を付けます。組にするのは、半分以上が同じままの行どうしだけです（上から順に組にすると、書き直した行が端から端まで塗られたため）。1列では、一続きの変更の中で似た行を探して組にし、左右では、隣に並んだ行どうしだけを比べます（離れた行の強調が隣に出ないように）。
 - **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、差分の行の色分け（tree-sitter の色分けは次の節の CodeView で作った）、範囲を選んでコメントする操作。
 
 ## 5.1 コードの表示（CodeView）と色分け
@@ -119,7 +119,7 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 - **CodeView（L0）**：読むだけの全文の表示。全部の行を持ち、`uniform_list` で見えている行だけを描きます。行番号の溝、等幅の 24px の行、押した位置（行と行の中のバイト）のイベント（`CodeViewEvent::Pressed`。⌘ / Ctrl を押しながらのクリックで定義へ飛ぶ口）、行へ送る（`scroll_to_line`）、ドラッグとシフトのクリックで選ぶ、⌘C / Ctrl+C で写す、⌘A / Ctrl+A で全部を選ぶ。選んだ行の行番号は `muted` にします（`subtle` は Paper の `selected` の上で 4.5:1 に届かない）。
 - **色分け（L3）**：`core::syntax` が tree-sitter（`tree-sitter-highlight`）の capture を `code-*` のトークンに写し、行ごとのバイトの範囲で返します。gpui に依らず、色はテーマから引くので、外観が替わってもパースし直しません。文法は feature で選びます（`lang-typescript`（TSX も）・`lang-javascript`・`lang-ruby`）。
-- **トークン（T4）**：`--lv-code-keyword`・`-string`・`-number`・`-comment`・`-function`・`-type`・`-constant`・`-variable`（`text` と同じ）・`-punctuation`（`muted` と同じ）を tokens.css に足しました。`surface-raised`・`success-soft`・`danger-soft`・`selected` の上で 4.5:1 を超える組は contrast-rules.json に、語の強調の地（案）の上は `core::syntax` の試験にあります。
+- **トークン（T4）**：`--lv-code-keyword`・`-string`・`-number`・`-comment`・`-function`・`-type`・`-constant`・`-variable`（`text` と同じ）・`-punctuation`（`muted` と同じ）を tokens.css に足しました。`surface-raised`・`success-soft`・`danger-soft`・`selected` と、語の強調の地（9節）の上で 4.5:1 を超える組は contrast-rules.json にあります。
 - **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page code --measure`）：起動から最初の絵まで 0.24〜0.38 秒（手元の release で、その起動の1回目だけ 0.97 秒）。そのうち 9001 行（最後の改行のあとの空の行を含む）の色分けは 78〜118 ms。最初の絵の 0.5 秒あとの RSS は 130〜131 MB（`/usr/bin/time -l` の最大は 136 MB）。うち約 43 MB は lievre の書体で（書体を読まないと 87 MB）、ほかのページ（components 123 MB・diff 112 MB）より 7〜19 MB 多いだけです。試し（gpui-kit、書体はシステムのもの）は 0.1〜1 秒・約 70 MB でした。
 - **タブ**：GPUI の字はタブを広げないので、4桁ごとの位置（日本語の字は2桁）まで空白にして描き、押した位置と写す文字はもとのバイトで返します（`core::code::Tabs`）。
 - **作っていないもの**：検索、横に長い行の横スクロール（今は切っている）、ドラッグで画面の外へ出たときの送り、選んだ空の行の印、色分けを UI の外で回すこと（`set_spans` の口だけ用意した）。
@@ -134,13 +134,13 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 9000 行の `.ts`（`long_ts`）の 50 関数ごとに、戻り値の行を1つ書き直し、注釈を1行足し、関数を1つ消した差分（9120 行・180 hunk、`gallery/src/samples.rs` の `long_diff`）を、書き直した行のあたりまで流し、2行ほどを選んだ状態です。
 
 - **UnifiedDiff（L1 の最初の形）**：`ui::unified`。呼び出し側が `core::diff::FileDiff`（行と hunk）を渡して作り、差分は自分で取りません（試作の `DiffView::new(base, head)` の LCS は n×m の表で、9000×9000 行だと 300 MB を超えるため）。`FileDiff::from_rows` は、並べた行から `git diff -U3` と同じまとめ方で hunk を組みます。
-- **行**：CodeView と同じ 24px の行（行の描き方・選択・押した位置は CodeView と分け合う）。行番号の溝は古い・新しいの2列で、印の欄（`−` は `danger`、`+` は `success`）、消した行は `danger-soft`、足した行は `success-soft` の地。語の強調（`diff-del-emphasis`・`diff-add-emphasis`）は 4節の1列と同じ組み方で、一続きの変更の中の行の組が 40000 を超えると付けません（組を探すのが行の数の積になるため）。
+- **行**：CodeView と同じ 24px の行（行の描き方・選択・押した位置は CodeView と分け合う）。行番号の溝は古い・新しいの2列で、印の欄（`−` は `danger`、`+` は `success`）、消した行は `danger-soft`、足した行は `success-soft` の地。語の強調（`diff-del-emphasis`・`diff-add-emphasis`）は 4節の1列と同じ組み方で、一続きの変更の中の行の組が 40000 を超えると付けません（組を探すのが行の数の積になるため）。選んだ字の地は、足した行・消した行でも `selected` です（9節の T3）。
 - **色分け**：`highlight(base, head, syntax)` で base と head の全文を色分けし、消した行は base の、ほかの行は head の、その行の番号の色を引きます（行だけを色分けすると、複数行の文字列や注釈の途中で色が崩れるため）。UI の外で回すなら、`Syntax::highlight` の結果を `set_spans` に渡します。1000 バイトを超える行（minify したものなど）は1色で描きます（`set_color_limit` で変える。`None` で全部の行を色分け）。
 - **選ぶ・写す・送る**：CodeView と同じ（ドラッグとシフトのクリック、⌘C / Ctrl+C、⌘A / Ctrl+A、`scroll_to_line`）。位置の行は差分の行の番号で、写すのは行の中身だけ（印と番号は入れない）。押したときの `UnifiedDiffEvent::Pressed` には、その行の base と head の行番号も入れます（定義へ飛ぶとき、どちらのファイルを引くかを決めるため）。行番号から行を引くのは `FileDiff::row_of_new`・`row_of_old`。
 - **hunk の溝**：`show_hunks(true)` で、4節の溝（チェックと `+` の sticky）を行番号の左に出します（既定は出さない。hunk-review の段1では使わず、段2で足す）。チェックを替えると `UnifiedDiffEvent::Viewed` が出ます。見た印は `set_viewed`（hunk の数に長さをそろえる）と `viewed` で読み書きします。溝の層は下の行に重なるので、チェックと `+` の箱は押したことを下に通しません（通すと、下の行の選択が消えて `Pressed` が出る）。ホイールは通すので、箱の上でも差分は流れます（`occlude` はホイールも止めるので使わず、`block_mouse_except_scroll` にした）。
 - **試作の DiffView**：残します。左右の差分（L8）と、1列｜左右の切り替え（L9）の見本と配置の検査がまだこれを使うためです。溝の層（`Gutter`）は UnifiedDiff と分け合う形にしました。左右を UnifiedDiff と同じ土台（呼び出し側が渡す `FileDiff`・色分け・選択）に寄せるのは、L8 を作るときにします。
 - **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page unified --measure`）：起動から最初の絵まで 0.32〜0.37 秒（手元の release で、その起動の1回目だけ 1.05 秒）。そのうち差分の組み立てが 2〜3 ms、base と head の色分けが 147〜152 ms。最初の絵の 0.5 秒あとの RSS は 146 MB（`/usr/bin/time -l` の最大も 146 MB）で、同じときに測った CodeView のページ（0.25 秒・140 MB）より 6 MB 多いだけです。
-- **作っていないもの**：左右（L8）、横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作、選択が足した行・消した行に重なったときの地（T3。いまは字の下だけ `selected`）。
+- **作っていないもの**：左右（L8）、横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作。
 
 ## 5.3 左の帯のファイルの行（FileListItem）とタブを選ぶ口
 
@@ -192,17 +192,20 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 確かめていないこと：Linux のビルドと起動（手元にビルダーが無い。`buildInputs` と `LD_LIBRARY_PATH` は nixpkgs の zed-editor と同じ形にした）。
 
-## 9. tokens.json に足す案
+## 9. 差分の地のトークン
 
-試作の中で `packages/gpui/proposed/tokens.json` に置き、測りました。配色（schemes/）に無いときは、ここの値で補います（lievre#74 の「既定で補う」）。
+語の強調の地は、tokens.css にあります（hunk-review#1 の T1）。配色（schemes/）が省くと、既定の値で補います（lievre#74 の「既定で補う」）。
 
-| トークン（案）                | Paper                      | Ink                        | 測ったこと（`text` との比）                              |
-| ----------------------------- | -------------------------- | -------------------------- | -------------------------------------------------------- |
-| `diff-add-emphasis`           | `#b9e4d6`                  | `#1d5446`                  | 12.27〜12.46 / 7.57〜7.61                                |
-| `diff-del-emphasis`           | `#f6c8c1`                  | `#6a302a`                  | 11.31〜11.49 / 8.81〜8.86                                |
-| `diff-filler`（左右の空の行） | `var(--lv-surface-sunken)` | `var(--lv-surface-sunken)` | 字は載らない。文脈の行（`surface-raised`）と見分けられる |
+| トークン                  | 使い道                 | Paper（lievre・slate） | Ink（lievre・slate） | `text` との比（Paper / Ink） | いちばん低い `code-*` |
+| ------------------------- | ---------------------- | ---------------------- | -------------------- | ---------------------------- | --------------------- |
+| `diff-add-emphasis`（T1） | 足した行の、変わった語 | `#b9e4d6`              | `#1d5446`            | 12.27〜12.46 / 7.57〜7.61    | 4.53                  |
+| `diff-del-emphasis`（T1） | 消した行の、変わった語 | `#f6c8c1`              | `#6a302a`            | 11.31〜11.49 / 8.81〜8.86    | 4.60                  |
 
-まだ値を決めていないもの（hunk-review#1 の T3・T4）：選択が足した行・消した行に重なったときの地（`diff-add-selected`・`diff-del-selected`）、コードの色分けの字（`code-keyword` など）。色分けは tree-sitter をつなぐときに、どの地の上でも 4.5:1 を超える値を決めます。
+`text` と色分けの字（`code-*`。T4）はどちらの上でも 4.5:1 を超えます。組は contrast-rules.json にあり、TypeScript と Rust の試験が全部の配色と両方のテーマで確かめます。
+
+選択が足した行・消した行に重なったときの地（hunk-review#1 の T3）はトークンを足さず、選んだ行は `selected` のままにします（ユーザーの決め、2026-11-30。行の地との色の差がいちばん見やすいため）。`selected` の上の `text`・`muted`・`code-*` が 4.5:1 に届くことは、contrast-rules.json の組が確かめています。
+
+まだ案のままのもの：左右の差分の空の行の地 `diff-filler`（T2。`var(--lv-surface-sunken)`）。字は載らず、文脈の行（`surface-raised`）と見分けられます。`packages/gpui/proposed/tokens.json` に置き、L8 を作るときに tokens.css に移します。
 
 ## 10. lievre#74（配色の差し込み）との関係
 
@@ -214,7 +217,7 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 1. **置き場所**（済み）：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。見本の窓と測りの道具は、別の crate `lievre-gpui-gallery`（`packages/gpui/gallery`）にした。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
 2. **トークン**（済み）：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
-3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の案のトークン（9節）は tokens.css に移す。
+3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の地のトークン（9節）は tokens.css に移す（T1 は済み。`diff-filler` は L8 のとき）。
 4. **配置の検査**（済み）：`painted_quads()` と字の下線から、上下左右の中央・操作の高さと左右の余白を測る試験を作った（`packages/gpui/gallery/tests/layout.rs`。React 版の `test:layout` に当たるもの）。部品を足したら、ここにも足す。
 5. **組版の自前**：字間を出す要素は作った（`Tracked`）。約物の詰めの `chws` は見極めた（2節の「chws の見極め」）。Lievre Sans に `chws` を足すのは lievre-fonts の側で進め、GPUI を切り替えるか（`trim_pairs` をやめるか、run の境の分だけ残すか）は、その版が出てから決める。`Lievre Wide Marks` をデスクトップでも配るかは、まだ決めていない。
 6. **部品**：hunk-review の段 0（hunk-review#1 の「作る順番」）に合わせ、CodeView（L0）と色分け（L3・T4）、差分（L1・L2・L8・L9・L10）、FileTab（L4）、FileListItem（L5）、StatusBar（L6）、Banner（L7）、Textarea（IME）を足す。フォーカスの輪郭をキーボードで動かして確かめ、配置の検査にも入れる。
