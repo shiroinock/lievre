@@ -572,42 +572,42 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
-/// `a` が `b` に重なる（辺が触れるだけなら重ならない）。
-fn overlaps(a: &Bounds<f32>, b: &Bounds<f32>) -> bool {
-    a.origin.x < b.origin.x + b.size.width
-        && b.origin.x < a.origin.x + a.size.width
-        && a.origin.y < b.origin.y + b.size.height
-        && b.origin.y < a.origin.y + a.size.height
-}
-
 /// 1行の hunk と隣り合う hunk（samples::short_hunks）：チェックと「+」の押せる範囲（フォーカスの
 /// 輪郭の 24px 四方）は横に並び、自分の hunk の中に収まって、互いに重ならない。流したときも、
 /// hunk の中で画面の上端に貼りつき、hunk の下端で押し上がる。
 fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
-    for what in ["UnifiedDiff", "試作の1列", "試作の左右"] {
+    for (what, layout) in [
+        ("UnifiedDiff", None),
+        ("試作の1列", Some(diff_ui::Layout::Unified)),
+        ("試作の左右", Some(diff_ui::Layout::Split)),
+    ] {
         let diff = samples::short_hunks();
-        let (view, scroll, bands) = bench.cx.update(|_, cx| {
-            if what == "UnifiedDiff" {
+        // 流せる行の数（左右は消した行と足した行が並ぶので、1列より少ない）。
+        let (view, scroll, bands, count) = bench.cx.update(|_, cx| match layout {
+            None => {
                 let view = cx.new(|cx| {
                     let mut v = UnifiedDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
                     v
                 });
                 let scroll = view.read(cx).scroll.clone();
-                let bands = diff.hunks.iter().map(|h| h.rows.clone()).collect();
-                (gpui::AnyView::from(view), scroll, bands)
-            } else {
+                let bands: Vec<_> = diff.hunks.iter().map(|h| h.rows.clone()).collect();
+                (gpui::AnyView::from(view), scroll, bands, diff.rows.len())
+            }
+            Some(layout) => {
                 let view = cx.new(|_| {
                     let mut v = DiffView::from_diff(diff.clone());
-                    if what == "試作の左右" {
-                        v.layout = diff_ui::Layout::Split;
-                    }
+                    v.layout = layout;
                     v
                 });
                 let v = view.read(cx);
                 let scroll = v.scroll.clone();
                 let bands: Vec<_> = (0..v.diff.hunks.len()).map(|h| v.band(h)).collect();
-                (gpui::AnyView::from(view), scroll, bands)
+                let count = match layout {
+                    diff_ui::Layout::Unified => diff.rows.len(),
+                    diff_ui::Layout::Split => lievre_gpui::core::diff::split(&diff).0.len(),
+                };
+                (gpui::AnyView::from(view), scroll, bands, count)
             }
         });
         let draw = |height: f32| {
@@ -668,7 +668,7 @@ fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
                 ));
             }
             for other in &targets[..i] {
-                if overlaps(target, other) {
+                if target.intersects(other) {
                     problems.push(format!("操作が重なる：{other:?} と {target:?}"));
                 }
             }
@@ -686,11 +686,6 @@ fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
         // 2 行の高さで 6px ずつ末尾まで流し（3行の hunk も下端で押し上がって出ていく）、
         // チェックの箱（まわり 4px までが押せる範囲）の位置を見る。
         let viewport = 2.0 * ROW;
-        let count = if what == "試作の左右" {
-            lievre_gpui::core::diff::split(&diff).0.len()
-        } else {
-            diff.rows.len()
-        };
         let max = count as f32 * ROW - viewport;
         let mut problems = Vec::new();
         let mut offset = 0.0;

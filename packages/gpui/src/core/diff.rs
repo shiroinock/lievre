@@ -358,7 +358,7 @@ pub fn emphasis(diff: &FileDiff) -> Vec<Option<std::ops::Range<usize>>> {
         }
         let end = rows[k..]
             .iter()
-            .position(|r| r.kind == Kind::Context)
+            .position(|r| r.kind == Kind::Context || r.hunk != rows[k].hunk)
             .map_or(rows.len(), |p| k + p);
         let dels: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Del).collect();
         let adds: Vec<usize> = (k..end).filter(|&i| rows[i].kind == Kind::Add).collect();
@@ -414,12 +414,12 @@ mod tests {
     }
 
     #[test]
-    fn touching_hunks_keep_their_own_split_bands() {
-        let row = |kind, old, new, hunk| Row {
+    fn touching_hunks_stay_apart() {
+        let row = |kind, old, new, text: &str, hunk| Row {
             kind,
             old,
             new,
-            text: String::new(),
+            text: text.into(),
             hunk: Some(hunk),
         };
         let hunk = |rows| Hunk {
@@ -431,8 +431,8 @@ mod tests {
         };
         let d = FileDiff {
             rows: vec![
-                row(Kind::Del, Some(1), None, 0),
-                row(Kind::Add, None, Some(1), 1),
+                row(Kind::Del, Some(1), None, "let x = 1;", 0),
+                row(Kind::Add, None, Some(1), "let x = 2;", 1),
             ],
             hunks: vec![hunk(0..1), hunk(1..2)],
         };
@@ -442,6 +442,9 @@ mod tests {
             rows.iter().map(|r| r.hunk).collect::<Vec<_>>(),
             [Some(0), Some(1)]
         );
+        // Neither view compares the lines of two hunks for the word emphasis.
+        assert_eq!(emphasis(&d), [None, None]);
+        assert_eq!(split_emphasis(&d, &rows), [None, None]);
     }
 
     #[test]

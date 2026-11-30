@@ -693,8 +693,12 @@ impl Gallery {
 }
 
 /// One-line and touching hunks, in both views: every row is in view.
-fn short_hunks(unified: Entity<UnifiedDiff>, split: Entity<DiffView>) -> impl IntoElement {
-    let rows = samples::short_hunks().rows.len() as f32;
+fn short_hunks(
+    unified: Entity<UnifiedDiff>,
+    split: Entity<DiffView>,
+    cx: &App,
+) -> impl IntoElement {
+    let rows = unified.read(cx).row_count() as f32;
     let column = |title: &'static str, view: gpui::AnyElement| {
         div()
             .flex_1()
@@ -712,7 +716,10 @@ fn short_hunks(unified: Entity<UnifiedDiff>, split: Entity<DiffView>) -> impl In
     div()
         .flex()
         .gap(px(space::S4))
-        .child(column("1行の hunk（UnifiedDiff）", unified.into_any_element()))
+        .child(column(
+            "1行の hunk（UnifiedDiff）",
+            unified.into_any_element(),
+        ))
         .child(column("1行の hunk（試作の左右）", split.into_any_element()))
 }
 
@@ -781,10 +788,9 @@ impl Render for Gallery {
                                 .child(view),
                         )
                 };
-                let note =
-                    Text::new("2つ目の hunk の上端は画面の外。チェックと + は上端に貼りつく。")
-                        .size(TextSize::Small)
-                        .muted();
+                let note = Text::new("hunk の上端が画面の外でも、チェックと + は上端に貼りつく。")
+                    .size(TextSize::Small)
+                    .muted();
                 div()
                     .flex()
                     .flex_col()
@@ -798,9 +804,9 @@ impl Render for Gallery {
                     )
                     .child(note)
                     .children(
-                        self.short
-                            .as_ref()
-                            .map(|(unified, split)| short_hunks(unified.clone(), split.clone())),
+                        self.short.as_ref().map(|(unified, split)| {
+                            short_hunks(unified.clone(), split.clone(), cx)
+                        }),
                     )
                     .into_any_element()
             }

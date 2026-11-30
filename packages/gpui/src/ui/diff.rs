@@ -301,7 +301,11 @@ impl UniformListDecoration for Gutter {
             .w(bounds.size.width)
             .h(px(count as f32 * h));
         for (i, band) in self.bands.iter().enumerate() {
-            if band.rows.end <= visible.start || band.rows.start >= visible.end {
+            // A hunk without rows has nowhere to hold the controls.
+            if band.rows.is_empty()
+                || band.rows.end <= visible.start
+                || band.rows.start >= visible.end
+            {
                 continue;
             }
             let top = band.rows.start as f32 * h;
