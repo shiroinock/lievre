@@ -532,6 +532,15 @@ fn status_bar(bench: &mut Bench, rows: &mut Vec<Row>) {
             problems.push("狭い帯の文字が右か下にはみ出した".into());
         }
     }
+    let key = narrow
+        .quads
+        .iter()
+        .find(|q| q.color == Some(hsla(SCHEMES[0].paper.surface_raised)));
+    if !matches!((start(&narrow), key), (Some(text), Some(key))
+        if text.right <= key.bounds.origin.x + TOL_X)
+    {
+        problems.push("狭い帯で左の文字と右のキーキャップが重なる、または描かれない".into());
+    }
     rows.push(Row {
         name: "StatusBar 狭い帯で末尾を切り、一行に収める".into(),
         height: status_bar::HEIGHT,
@@ -2571,6 +2580,10 @@ fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
     let mut rows = Vec::new();
+    if std::env::args().any(|arg| arg == "--status-bar") {
+        status_bar(&mut bench, &mut rows);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -2594,9 +2607,13 @@ fn main() -> ExitCode {
     split_scroll(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
+    report(&rows)
+}
+
+fn report(rows: &[Row]) -> ExitCode {
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");
     let mut failed = 0;
-    for row in &rows {
+    for row in rows {
         println!(
             "| {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:+.2} | {:+.2} | {} |",
             row.name,

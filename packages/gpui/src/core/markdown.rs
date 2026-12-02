@@ -54,7 +54,9 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
         } else if let Some((marker, item)) = ordered(line) {
             blocks.push(Block::Ordered(marker.into(), inline(item)));
         } else if let Some(quote) = quote(line) {
-            blocks.push(Block::Paragraph(inline(quote)));
+            if !quote.is_empty() {
+                blocks.push(Block::Paragraph(inline(quote)));
+            }
         } else if line == "---" {
             blocks.push(Block::Rule);
         } else {
@@ -64,7 +66,7 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
                     || run(line, b'`') >= 3
                     || heading(line).is_some()
                     || bullet(line).is_some()
-                    || ordered(line).is_some()
+                    || ordered(line).is_some_and(|(marker, _)| matches!(marker, "1." | "1)"))
                     || quote(line).is_some()
                     || line == "---"
                 {
@@ -113,7 +115,11 @@ fn ordered(text: &str) -> Option<(&str, &str)> {
 }
 
 fn quote(text: &str) -> Option<&str> {
-    text.strip_prefix("> ")
+    if text == ">" {
+        Some("")
+    } else {
+        text.strip_prefix("> ")
+    }
 }
 
 /// 同じ数のバッククォートで囲われたコードを拾う。
@@ -132,11 +138,11 @@ fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
 
 fn link(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix('[')?;
-    let end = text.find(['[', ']'])?;
+    let (end, _) = unescaped_chars(text).find(|&(_, c)| matches!(c, '[' | ']'))?;
     let label = &text[..end];
     let destination = text[end..].strip_prefix("](")?;
     let mut depth = 0;
-    for (i, c) in destination.char_indices() {
+    for (i, c) in unescaped_chars(destination) {
         match c {
             '(' => depth += 1,
             ')' if depth == 0 => return Some((label, &destination[i + 1..])),
@@ -147,13 +153,33 @@ fn link(text: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// リンクの区切りを探すときは、エスケープされた記号を読み飛ばす。
+fn unescaped_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let mut chars = text.char_indices().peekable();
+    std::iter::from_fn(move || {
+        while let Some((i, c)) = chars.next() {
+            if c == '\\'
+                && chars
+                    .next_if(|&(_, mark)| mark.is_ascii_punctuation())
+                    .is_some()
+            {
+                continue;
+            }
+            return Some((i, c));
+        }
+        None
+    })
+}
+
 /// 強調の記号と HTML は字のまま残し、リンクはラベルだけにする。
-/// 記号の前のバックスラッシュを外す。コードの中ではそのまま残す。
+/// ASCII の記号の前のバックスラッシュを外す。コードの中ではそのまま残す。
 fn inline(mut source: &str) -> Inline {
     let mut result = Inline::plain(String::new());
     while !source.is_empty() {
         let count = run(source, b'`');
-        if let [b'\\', mark @ (b'_' | b'*' | b'`'), ..] = source.as_bytes() {
+        if let [b'\\', mark, ..] = source.as_bytes()
+            && mark.is_ascii_punctuation()
+        {
             result.text.push(char::from(*mark));
             source = &source[2..];
         } else if count > 0 {
@@ -256,20 +282,50 @@ mod tests {
 
     #[test]
     fn parse_revision_starts_new_blocks_at_list_markers_and_quotes() {
-        let source = "段落\n続き\n1. 一\n前文\n12) 二\n前文\n+ 三\n前文\n> 引用\n次\n3.14 と 4)例\n>引用なし";
+        let source = "段落\n続き\n1. 一\n2. 二\n前文\n1) 一\n12) 十二\n前文\n+ 三\n前文\n> 引用\n次\n3.14 と 4)例\n>引用なし";
         let plain = |text: &str| Inline::plain(text.into());
         assert_eq!(
             parse(source),
             [
                 Block::Paragraph(plain("段落 続き")),
                 Block::Ordered("1.".into(), plain("一")),
+                Block::Ordered("2.".into(), plain("二")),
                 Block::Paragraph(plain("前文")),
-                Block::Ordered("12)".into(), plain("二")),
+                Block::Ordered("1)".into(), plain("一")),
+                Block::Ordered("12)".into(), plain("十二")),
                 Block::Paragraph(plain("前文")),
                 Block::Bullet(plain("三")),
                 Block::Paragraph(plain("前文")),
                 Block::Paragraph(plain("引用")),
                 Block::Paragraph(plain("次 3.14 と 4)例 >引用なし")),
+            ],
+        );
+    }
+
+    #[test]
+    fn parse_revision_escapes_every_ascii_punctuation_including_backslash() {
+        for mark in (0..=127u8).filter(u8::is_ascii_punctuation).map(char::from) {
+            assert_eq!(
+                parse(&format!("\\{mark}")),
+                [Block::Paragraph(Inline::plain(mark.to_string()))],
+            );
+        }
+        assert_eq!(
+            inline(r"\\_ \[x](url) \！ \q"),
+            Inline::plain(r"\_ [x](url) \！ \q".into())
+        );
+        assert_eq!(inline(r"[\[名前\]](url\))"), Inline::plain("[名前]".into()));
+    }
+
+    #[test]
+    fn parse_revision_later_numbers_stay_in_paragraphs_and_empty_quotes_split_them() {
+        let plain = |s: &str| Block::Paragraph(Inline::plain(s.into()));
+        assert_eq!(
+            parse("予定\n2119. 年の話\n2) 補足\n>  \n次\n>\n> 引用\n>"),
+            [
+                plain("予定 2119. 年の話 2) 補足"),
+                plain("次"),
+                plain("引用")
             ],
         );
     }

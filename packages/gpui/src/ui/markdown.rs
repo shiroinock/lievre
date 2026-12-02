@@ -1,4 +1,6 @@
 //! hover の Markdown と平文を描く。
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use gpui::{
     App, InteractiveElement, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement,
     Styled, Window, div, px,
@@ -13,7 +15,11 @@ use crate::core::{
 };
 use crate::tokens::{Palette, radius, space, text, weight};
 
-/** 段落、見出し、箇条書き、水平線、コードを表示する。リンクはラベルだけを表示する。 */
+/** 段落、見出し、箇条書き、水平線、コードを表示する。リンクはラベルだけを表示する。
+ * 番号付きの箇条書きが直前の段落を区切るのは「1.」か「1)」から始まるとき。
+ * 引用は先頭の「>」を除いた段落として表示し、空の引用行は空行として扱う。
+ * コードの外では ASCII の記号をバックスラッシュでエスケープできる。
+ */
 #[derive(IntoElement)]
 pub struct MarkdownText {
     blocks: Vec<Block>,
@@ -74,28 +80,35 @@ fn render_block(index: usize, block: Block, p: &Palette) -> gpui::AnyElement {
         Block::Heading(inline) => paragraph(inline).bold().into_any_element(),
         Block::Bullet(inline) => list_item("•", inline).into_any_element(),
         Block::Ordered(marker, inline) => list_item(marker, inline).into_any_element(),
-        Block::Code(code) => div()
-            .id(("markdown-code", index))
-            .flex()
-            .min_w_0()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .whitespace_nowrap()
-            .rounded(px(radius::SM))
-            .bg(hsla(p.surface_sunken))
-            .text_color(hsla(p.text))
-            .font(mono(weight::REGULAR))
-            .text_size(px(text::MONO_MIN))
-            .line_height(px(line::body(text::MONO_MIN)))
-            .child(
-                div().flex_none().px(px(space::S2)).py(px(space::S1)).child(
-                    code.split('\n')
-                        .map(|line| Tabs::expand(line).0)
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                ),
-            )
-            .into_any_element(),
+        Block::Code(code) => {
+            let mut hasher = DefaultHasher::new();
+            code.hash(&mut hasher);
+            div()
+                .id(gpui::SharedString::from(format!(
+                    "markdown-code-{index}-{:x}",
+                    hasher.finish()
+                )))
+                .flex()
+                .min_w_0()
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis()
+                .whitespace_nowrap()
+                .rounded(px(radius::SM))
+                .bg(hsla(p.surface_sunken))
+                .text_color(hsla(p.text))
+                .font(mono(weight::REGULAR))
+                .text_size(px(text::MONO_MIN))
+                .line_height(px(line::body(text::MONO_MIN)))
+                .child(
+                    div().flex_none().px(px(space::S2)).py(px(space::S1)).child(
+                        code.split('\n')
+                            .map(|line| Tabs::expand(line).0)
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                )
+                .into_any_element()
+        }
         Block::Rule => div().h(px(1.0)).bg(hsla(p.border)).into_any_element(),
     }
 }
