@@ -1,0 +1,157 @@
+//! 短い知らせを表示する帯。
+use gpui::{
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, div, prelude::FluentBuilder, px,
+};
+
+use super::button::{Badge, Button, Size, Variant};
+use super::{ActiveTheme, hsla, sans};
+use crate::core::{color::Color, line};
+use crate::tokens::{Palette, space, text, weight};
+
+pub use super::button::Tone;
+
+const HEIGHT: f32 = 32.0;
+
+/** 短い印と補足を一行で表示し、右端に操作を一つ置ける帯。 */
+#[derive(IntoElement)]
+pub struct Banner {
+    id: ElementId,
+    label: SharedString,
+    text: SharedString,
+    tone: Tone,
+    action: Option<Button>,
+}
+
+impl Banner {
+    /** 帯を識別する ID と、左端に表示する短い印を指定する。 */
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            text: SharedString::default(),
+            tone: Tone::Neutral,
+            action: None,
+        }
+    }
+
+    /** 印の右に置く短い補足。改行は空白にし、幅が足りないときは末尾を省略する。 */
+    pub fn text(mut self, text: impl Into<SharedString>) -> Self {
+        let text = text.into();
+        self.text = if text.contains(['\r', '\n']) {
+            text.replace("\r\n", " ").replace(['\r', '\n'], " ").into()
+        } else {
+            text
+        };
+        self
+    }
+
+    /** 帯の色を選ぶ。左端の印は中立の色で表示する。 */
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /** 右端の操作に、表示と読み上げで使う名前、押したときに呼ぶ処理を指定する。 */
+    pub fn action(
+        mut self,
+        label: impl Into<SharedString>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action = Some(
+            Button::new((self.id.clone(), "action"), label)
+                .variant(Variant::Secondary)
+                .size(Size::Sm)
+                .on_click(on_click),
+        );
+        self
+    }
+}
+
+fn colors(p: &Palette, tone: Tone) -> (Color, Color) {
+    match tone {
+        Tone::Neutral => (p.muted, p.surface_sunken),
+        Tone::Info => (p.info, p.info_soft),
+        Tone::Danger => (p.danger, p.danger_soft),
+        Tone::Success => (p.success, p.success_soft),
+    }
+}
+
+impl RenderOnce for Banner {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = cx.palette();
+        let (fg, bg) = colors(p, self.tone);
+        div()
+            .id(self.id)
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(HEIGHT))
+            .flex_shrink_0()
+            .gap(px(space::S2))
+            .px(px(space::S2))
+            .border_b_1()
+            .border_color(hsla(p.border))
+            .bg(hsla(bg))
+            .text_color(hsla(fg))
+            .child(Badge::new(self.label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font(sans(weight::REGULAR))
+                    .text_size(px(text::SM))
+                    .line_height(px(line::tight(text::SM)))
+                    .text_color(hsla(p.text))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .when(!self.text.is_empty(), |el| el.child(self.text)),
+            )
+            .children(self.action.map(|button| div().flex_none().child(button)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{core::color::contrast, tokens::SCHEMES};
+
+    #[test]
+    fn uses_badge_color_pairs() {
+        for scheme in SCHEMES {
+            for p in [&scheme.paper, &scheme.ink] {
+                for (tone, expected) in [
+                    (Tone::Neutral, (p.muted, p.surface_sunken)),
+                    (Tone::Info, (p.info, p.info_soft)),
+                    (Tone::Danger, (p.danger, p.danger_soft)),
+                    (Tone::Success, (p.success, p.success_soft)),
+                ] {
+                    let (fg, bg) = colors(p, tone);
+                    assert_eq!((fg, bg), expected);
+                    assert!(contrast(fg, bg) >= 4.5);
+                    assert!(contrast(p.text, bg) >= 4.5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn supports_an_empty_text_and_no_action() {
+        let banner = Banner::new("banner-outside", "PR 外").text("");
+        assert!(banner.text.is_empty());
+        assert!(banner.action.is_none());
+        assert!(banner.tone == Tone::Neutral);
+    }
+
+    #[test]
+    fn keeps_the_text_on_one_line() {
+        let banner = Banner::new("banner-outside", "PR 外").text("verify!\r\nから");
+        assert_eq!(banner.text.as_ref(), "verify! から");
+    }
+
+    #[test]
+    fn height_is_fixed() {
+        assert_eq!(HEIGHT, 32.0);
+    }
+}
