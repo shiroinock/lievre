@@ -50,6 +50,7 @@ impl StatusBar {
 impl RenderOnce for StatusBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = cx.palette();
+        // ボタンのフォーカスの枠は区画の端より外まで描く。
         let group = || {
             div()
                 .flex()
@@ -57,7 +58,8 @@ impl RenderOnce for StatusBar {
                 .min_w_0()
                 .h_full()
                 .gap(px(space::S2))
-                .truncate()
+                .whitespace_nowrap()
+                .text_ellipsis()
         };
         div()
             .id(self.id)
@@ -74,7 +76,6 @@ impl RenderOnce for StatusBar {
             .border_t_1()
             .border_color(hsla(p.border))
             .bg(hsla(p.surface))
-            .overflow_hidden()
             .children((!self.start.is_empty()).then(|| group().children(self.start)))
             .children((!self.end.is_empty()).then(|| group().ml_auto().children(self.end)))
     }

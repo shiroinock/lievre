@@ -6,6 +6,7 @@ pub(crate) enum Block {
     Paragraph(Inline),
     Heading(Inline),
     Bullet(Inline),
+    Ordered(String, Inline),
     Code(String),
     Rule,
 }
@@ -25,7 +26,7 @@ impl Inline {
     }
 }
 
-/// 空行で段落を分け、フェンス・見出し・箇条書き・水平線を拾う。
+/// 空行で段落を分け、フェンス・見出し・箇条書き・引用・水平線を拾う。
 pub(crate) fn parse(source: &str) -> Vec<Block> {
     let mut lines = source.lines().peekable();
     let mut blocks = Vec::new();
@@ -50,6 +51,10 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
             blocks.push(Block::Heading(inline(heading)));
         } else if let Some(item) = bullet(line) {
             blocks.push(Block::Bullet(inline(item)));
+        } else if let Some((marker, item)) = ordered(line) {
+            blocks.push(Block::Ordered(marker.into(), inline(item)));
+        } else if let Some(quote) = quote(line) {
+            blocks.push(Block::Paragraph(inline(quote)));
         } else if line == "---" {
             blocks.push(Block::Rule);
         } else {
@@ -59,6 +64,8 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
                     || run(line, b'`') >= 3
                     || heading(line).is_some()
                     || bullet(line).is_some()
+                    || ordered(line).is_some()
+                    || quote(line).is_some()
                     || line == "---"
                 {
                     break;
@@ -86,7 +93,27 @@ fn heading(text: &str) -> Option<&str> {
 }
 
 fn bullet(text: &str) -> Option<&str> {
-    text.strip_prefix("- ").or_else(|| text.strip_prefix("* "))
+    if let [b'-' | b'*' | b'+', b' ', ..] = text.as_bytes() {
+        Some(&text[2..])
+    } else {
+        None
+    }
+}
+
+fn ordered(text: &str) -> Option<(&str, &str)> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &text[digits..];
+    let item = rest
+        .strip_prefix(". ")
+        .or_else(|| rest.strip_prefix(") "))?;
+    Some((&text[..digits + 1], item))
+}
+
+fn quote(text: &str) -> Option<&str> {
+    text.strip_prefix("> ")
 }
 
 /// 同じ数のバッククォートで囲われたコードを拾う。
@@ -121,11 +148,15 @@ fn link(text: &str) -> Option<(&str, &str)> {
 }
 
 /// 強調の記号と HTML は字のまま残し、リンクはラベルだけにする。
+/// 記号の前のバックスラッシュを外す。コードの中ではそのまま残す。
 fn inline(mut source: &str) -> Inline {
     let mut result = Inline::plain(String::new());
     while !source.is_empty() {
         let count = run(source, b'`');
-        if count > 0 {
+        if let [b'\\', mark @ (b'_' | b'*' | b'`'), ..] = source.as_bytes() {
+            result.text.push(char::from(*mark));
+            source = &source[2..];
+        } else if count > 0 {
             if let Some((code, rest)) = code_span(source, count) {
                 let start = result.text.len();
                 result.text.push_str(code);
@@ -151,7 +182,7 @@ fn inline(mut source: &str) -> Inline {
                 .char_indices()
                 .map(|(i, _)| i)
                 .skip(1)
-                .find(|&i| matches!(source.as_bytes()[i], b'`' | b'['))
+                .find(|&i| matches!(source.as_bytes()[i], b'`' | b'[' | b'\\'))
                 .unwrap_or(source.len());
             result.text.push_str(&source[..end]);
             source = &source[end..];
@@ -209,5 +240,37 @@ mod tests {
             [Block::Code("```\na".into())]
         );
         assert_eq!(parse("```\na"), [Block::Code("a".into())]);
+    }
+
+    #[test]
+    fn parse_revision_escapes_only_supported_marks_outside_code() {
+        assert_eq!(
+            parse(r"日\_\*\`x\` `\_` \q"),
+            [Block::Paragraph(Inline {
+                text: r"日_*`x` \_ \q".into(),
+                mono: vec![9..11],
+            })],
+        );
+        assert_eq!(parse("```\n\\_\n```"), [Block::Code(r"\_".into())]);
+    }
+
+    #[test]
+    fn parse_revision_starts_new_blocks_at_list_markers_and_quotes() {
+        let source = "段落\n続き\n1. 一\n前文\n12) 二\n前文\n+ 三\n前文\n> 引用\n次\n3.14 と 4)例\n>引用なし";
+        let plain = |text: &str| Inline::plain(text.into());
+        assert_eq!(
+            parse(source),
+            [
+                Block::Paragraph(plain("段落 続き")),
+                Block::Ordered("1.".into(), plain("一")),
+                Block::Paragraph(plain("前文")),
+                Block::Ordered("12)".into(), plain("二")),
+                Block::Paragraph(plain("前文")),
+                Block::Bullet(plain("三")),
+                Block::Paragraph(plain("前文")),
+                Block::Paragraph(plain("引用")),
+                Block::Paragraph(plain("次 3.14 と 4)例 >引用なし")),
+            ],
+        );
     }
 }

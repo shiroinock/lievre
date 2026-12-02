@@ -1,9 +1,13 @@
 //! hover の Markdown と平文を描く。
-use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
+use gpui::{
+    App, InteractiveElement, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement,
+    Styled, Window, div, px,
+};
 
 use super::text::Text;
 use super::{ActiveTheme, hsla, mono};
 use crate::core::{
+    code::Tabs,
     line,
     markdown::{Block, Inline, parse},
 };
@@ -43,7 +47,8 @@ impl RenderOnce for MarkdownText {
             .children(
                 self.blocks
                     .into_iter()
-                    .map(|block| render_block(block, palette)),
+                    .enumerate()
+                    .map(|(index, block)| render_block(index, block, palette)),
             )
     }
 }
@@ -55,27 +60,41 @@ fn paragraph(inline: Inline) -> Text {
         .fold(Text::new(inline.text), Text::mono)
 }
 
-fn render_block(block: Block, p: &Palette) -> gpui::AnyElement {
+fn list_item(marker: impl Into<gpui::SharedString>, content: Inline) -> gpui::Div {
+    div()
+        .flex()
+        .gap(px(space::S2))
+        .child(div().flex_none().child(Text::new(marker).muted()))
+        .child(div().min_w_0().child(paragraph(content)))
+}
+
+fn render_block(index: usize, block: Block, p: &Palette) -> gpui::AnyElement {
     match block {
         Block::Paragraph(inline) => paragraph(inline).into_any_element(),
         Block::Heading(inline) => paragraph(inline).bold().into_any_element(),
-        Block::Bullet(inline) => div()
-            .flex()
-            .gap(px(space::S2))
-            .child(div().flex_none().child(Text::new("•").muted()))
-            .child(div().min_w_0().child(paragraph(inline)))
-            .into_any_element(),
+        Block::Bullet(inline) => list_item("•", inline).into_any_element(),
+        Block::Ordered(marker, inline) => list_item(marker, inline).into_any_element(),
         Block::Code(code) => div()
+            .id(("markdown-code", index))
+            .flex()
             .min_w_0()
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .whitespace_nowrap()
             .rounded(px(radius::SM))
-            .px(px(space::S2))
-            .py(px(space::S1))
             .bg(hsla(p.surface_sunken))
             .text_color(hsla(p.text))
             .font(mono(weight::REGULAR))
             .text_size(px(text::MONO_MIN))
             .line_height(px(line::body(text::MONO_MIN)))
-            .child(code)
+            .child(
+                div().flex_none().px(px(space::S2)).py(px(space::S1)).child(
+                    code.split('\n')
+                        .map(|line| Tabs::expand(line).0)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+            )
             .into_any_element(),
         Block::Rule => div().h(px(1.0)).bg(hsla(p.border)).into_any_element(),
     }
