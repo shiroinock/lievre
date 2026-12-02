@@ -95,10 +95,6 @@ impl Switched {
         .unwrap_or_else(|| self.viewed.clone());
         self.layout = layout;
         let viewed = self.viewed.clone();
-        let syntax = self
-            .files
-            .is_some()
-            .then(|| Syntax::new(Language::TypeScript));
         match layout {
             Layout::Unified => {
                 if let Some(view) = &self.unified {
@@ -113,8 +109,9 @@ impl Switched {
                     v
                 });
                 crate::measure::note("1列の差分を組んだ");
-                if let (Some((base, head)), Some(syntax)) = (&self.files, &syntax) {
-                    view.update(cx, |v, cx| v.highlight(base, head, syntax, cx));
+                if let Some((base, head)) = &self.files {
+                    let syntax = Syntax::new(Language::TypeScript);
+                    view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
                     crate::measure::note("base と head を色分けした");
                 }
                 cx.subscribe(&view, |this, _, event, cx| {
@@ -139,8 +136,9 @@ impl Switched {
                     v
                 });
                 crate::measure::note("左右の差分を組んだ");
-                if let (Some((base, head)), Some(syntax)) = (&self.files, &syntax) {
-                    view.update(cx, |v, cx| v.highlight(base, head, syntax, cx));
+                if let Some((base, head)) = &self.files {
+                    let syntax = Syntax::new(Language::TypeScript);
+                    view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
                     crate::measure::note("base と head を色分けした");
                 }
                 cx.subscribe(&view, |this, _, event, cx| {

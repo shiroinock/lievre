@@ -291,7 +291,9 @@ pub fn split(diff: &FileDiff) -> (Vec<SplitRow>, Vec<std::ops::Range<usize>>) {
             out.push(SplitRow {
                 left: Some(k),
                 right: Some(k),
-                hunk: rows[k].hunk,
+                // A context row is in no hunk's changed lines (the band below adds the ones
+                // between two runs of one hunk), whatever the caller put in `Row::hunk`.
+                hunk: None,
             });
             k += 1;
             continue;
@@ -506,6 +508,19 @@ mod tests {
         );
         let filler = rows.iter().position(|r| r.left.is_none()).unwrap();
         assert!(bands[1].contains(&filler));
+    }
+
+    #[test]
+    fn a_context_row_outside_the_band_is_in_no_hunk_even_if_the_caller_marked_it() {
+        let mut d = diff("a\nb\nc\nd\ne\n", "a\nb\nC\nd\ne\n", 3);
+        for row in &mut d.rows {
+            row.hunk = Some(0);
+        }
+        let (rows, bands) = split(&d);
+        assert_eq!(bands, vec![2..3]);
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.hunk, bands[0].contains(&i).then_some(0), "row {i}");
+        }
     }
 
     #[test]
