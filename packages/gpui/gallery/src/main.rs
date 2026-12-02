@@ -1,6 +1,6 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|diff|code|unified|split]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
@@ -56,13 +56,14 @@ fn args() -> Result<Args, String> {
             "--page" => {
                 out.page = match value()?.as_str() {
                     "components" => Page::Components,
+                    "popover" => Page::Popover,
                     "diff" => Page::Diff,
                     "code" => Page::Code,
                     "unified" => Page::Unified,
                     "split" => Page::Split,
                     v => {
                         return Err(format!(
-                            "--page {v} は components・diff・code・unified・split のどれか"
+                            "--page {v} は components・popover・diff・code・unified・split のどれか"
                         ));
                     }
                 }
@@ -172,6 +173,7 @@ mod capture {
         std::fs::create_dir_all(&dir).expect("書き出し先を作れない");
         for page in [
             Page::Components,
+            Page::Popover,
             Page::Diff,
             Page::Code,
             Page::Unified,

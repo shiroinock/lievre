@@ -42,6 +42,7 @@ pub struct Button {
     label: SharedString,
     variant: Variant,
     size: Size,
+    compact_label: bool,
     disabled: bool,
     /// Draws the focus ring as if focused (for captures). Real focus uses focus_visible.
     show_focus: bool,
@@ -55,6 +56,7 @@ impl Button {
             label: label.into(),
             variant: Variant::Secondary,
             size: Size::Md,
+            compact_label: false,
             disabled: false,
             show_focus: false,
             on_click: None,
@@ -66,6 +68,10 @@ impl Button {
     }
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
+        self
+    }
+    pub(super) fn compact_label(mut self) -> Self {
+        self.compact_label = true;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -86,13 +92,14 @@ impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let p = theme.palette();
-        let (height, pad_x, font_size) = match self.size {
-            Size::Md => (
+        let (height, pad_x, font_size) = match (self.compact_label, self.size) {
+            (true, _) => (space::S6, space::S2, text::SM),
+            (false, Size::Md) => (
                 theme.density.control_height,
                 theme.density.control_padding[1],
                 self.size.font_size(),
             ),
-            Size::Sm => (32.0, 12.0, self.size.font_size()),
+            (false, Size::Sm) => (32.0, 12.0, self.size.font_size()),
         };
         let (bg, border, fg, hover) = if self.disabled {
             (p.surface_sunken, p.border, p.muted, p.surface_sunken)
@@ -129,6 +136,7 @@ impl RenderOnce for Button {
             .border_color(gpui::transparent_black())
             .focus_visible(move |s| s.border_color(focus))
             .when(self.show_focus, |ring| ring.border_color(focus))
+            .when(self.compact_label, |ring| ring.min_w_0())
             .when(!self.disabled, |b| b.cursor_pointer())
             .when_some(self.on_click.filter(|_| !self.disabled), |b, f| {
                 b.on_click(move |e, w, cx| f(e, w, cx))
@@ -152,7 +160,16 @@ impl RenderOnce for Button {
             .when(!self.disabled, |b| {
                 b.group_hover(group, move |s| s.bg(hsla(hover)))
             })
-            .child(self.label);
+            .when(self.compact_label, |b| b.min_w_0().overflow_hidden())
+            .child(if self.compact_label {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.label)
+                    .into_any_element()
+            } else {
+                self.label.into_any_element()
+            });
         ring.child(button)
     }
 }
@@ -170,6 +187,7 @@ pub enum Tone {
 pub struct Badge {
     label: SharedString,
     tone: Tone,
+    truncate: bool,
 }
 
 impl Badge {
@@ -177,10 +195,15 @@ impl Badge {
         Self {
             label: label.into(),
             tone: Tone::Neutral,
+            truncate: false,
         }
     }
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
+        self
+    }
+    pub(super) fn truncate(mut self) -> Self {
+        self.truncate = true;
         self
     }
 }
@@ -195,7 +218,8 @@ impl RenderOnce for Badge {
             Tone::Info => (p.info, p.info_soft),
         };
         div()
-            .flex_none()
+            .when(self.truncate, |b| b.min_w_0().truncate())
+            .when(!self.truncate, |b| b.flex_none())
             .px(px(space::S2))
             .rounded(px(radius::SM))
             .bg(hsla(bg))

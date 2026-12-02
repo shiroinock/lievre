@@ -13,7 +13,7 @@ use gpui::{
     uniform_list,
 };
 
-use super::{ActiveTheme, hsla, mono};
+use super::{ActiveTheme, hover, hsla, mono};
 use crate::core::code::{Position, Selection, Tabs, runs};
 use crate::core::color::Color;
 use crate::core::line;
@@ -54,6 +54,13 @@ pub enum CodeViewEvent {
         position: Position,
         modifiers: Modifiers,
     },
+    /** ポインタの下の文字が変わった。位置は行とバイト、点は窓の座標。 */
+    Hovered {
+        position: Position,
+        point: Point<Pixels>,
+    },
+    /** ポインタが文字から外れたか、押下やスクロールで hover が終わった。 */
+    HoverEnded,
 }
 
 pub struct CodeView {
@@ -66,6 +73,7 @@ pub struct CodeView {
     selection: Option<Selection>,
     /// The pointer is held down and moving extends the selection.
     selecting: bool,
+    hovered: Option<Position>,
     focus: FocusHandle,
     pub scroll: UniformListScrollHandle,
 }
@@ -149,6 +157,7 @@ impl CodeView {
             spans: Arc::default(),
             selection: None,
             selecting: false,
+            hovered: None,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
         };
@@ -160,6 +169,7 @@ impl CodeView {
     /// about 80 ms for 9000 lines of TypeScript. For a much larger file, pass `None` and color
     /// it off the UI thread with [`Syntax::highlight`], then hand the result to [`Self::set_spans`].
     pub fn set_text(&mut self, source: &str, syntax: Option<&Syntax>, cx: &mut Context<Self>) {
+        self.hover(None, Point::default(), cx);
         self.lines = Arc::new(
             syntax::lines(source)
                 .map(|l| SharedString::from(l.to_string()))
@@ -254,6 +264,21 @@ impl CodeView {
 
     fn number_width(&self) -> f32 {
         gutter_width(self.lines.len())
+    }
+
+    fn hover(
+        &mut self,
+        next: Option<((), Position)>,
+        point: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        hover::emit(
+            cx,
+            &mut self.hovered,
+            next.map(|(_, p)| p).filter(|p| p.line < self.lines.len()),
+            |position| CodeViewEvent::Hovered { position, point },
+            CodeViewEvent::HoverEnded,
+        );
     }
 }
 
@@ -353,6 +378,8 @@ impl Render for CodeView {
         let spans = self.spans.clone();
         let selection = self.selection;
         let number_width = self.number_width();
+        let targets = hover::Targets::new();
+        let listener = targets.listener(view.clone(), Self::hover);
         let list = uniform_list("code-lines", lines.len(), move |range, _, _| {
             range
                 .map(|i| {
@@ -391,6 +418,7 @@ impl Render for CodeView {
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
+                            .child(targets.line((), i, &styled, tabs))
                             .child(styled),
                     )
                 })
@@ -422,6 +450,7 @@ impl Render for CodeView {
             .border_color(hsla(p.border))
             .rounded(px(radius::MD))
             .overflow_hidden()
+            .child(listener)
             .child(list)
     }
 }

@@ -14,13 +14,14 @@ use std::sync::Arc;
 
 use gpui::{
     App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Render, ScrollStrategy,
-    Styled, UniformListScrollHandle, Window, div, prelude::FluentBuilder, px, uniform_list,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render,
+    ScrollStrategy, Styled, UniformListScrollHandle, Window, div, prelude::FluentBuilder, px,
+    uniform_list,
 };
 
-use super::ActiveTheme;
 use super::code_view::{Copy, NUMBER_GAP, SelectAll, Selecting, line_row, shown_selection};
 use super::diff::{GUTTER, Sheet, band_cell, code_cell, frame, number_cell, row_ground, sign_cell};
+use super::{ActiveTheme, hover};
 use crate::core::code::{Position, Selection};
 use crate::core::diff::{self, FileDiff, Kind, Side};
 use crate::core::syntax::{Span, Syntax};
@@ -39,6 +40,15 @@ pub enum UnifiedDiffEvent {
         new: Option<u32>,
         modifiers: Modifiers,
     },
+    /** ポインタの下の文字が変わった。新旧の行番号は Pressed と同じで、点は窓の座標。 */
+    Hovered {
+        position: Position,
+        old: Option<u32>,
+        new: Option<u32>,
+        point: Point<Pixels>,
+    },
+    /** ポインタが文字から外れたか、押下やスクロールで hover が終わった。 */
+    HoverEnded,
     /// The "viewed" checkbox of `hunk` was set to `viewed` (only with the hunk gutter shown).
     Viewed { hunk: usize, viewed: bool },
 }
@@ -49,6 +59,7 @@ pub struct UnifiedDiff {
     emphasis: Arc<Vec<Option<Range<usize>>>>,
     selection: Option<Selection>,
     selecting: bool,
+    hovered: Option<Position>,
     focus: FocusHandle,
     pub scroll: UniformListScrollHandle,
 }
@@ -70,6 +81,7 @@ impl UnifiedDiff {
             emphasis: Arc::default(),
             selection: None,
             selecting: false,
+            hovered: None,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
         };
@@ -79,6 +91,7 @@ impl UnifiedDiff {
 
     /// Replaces the diff (the selection, the colors and the "viewed" marks are dropped).
     pub fn set_diff(&mut self, diff: FileDiff, cx: &mut Context<Self>) {
+        self.hover(None, Point::default(), cx);
         let emphasis = diff::emphasis(&diff);
         self.sheet.set_diff(diff);
         self.emphasis = Arc::new(self.sheet.shown_emphasis(emphasis));
@@ -209,6 +222,30 @@ impl UnifiedDiff {
         cx.emit(UnifiedDiffEvent::Viewed { hunk, viewed });
         cx.notify();
     }
+
+    fn hover(
+        &mut self,
+        next: Option<((), Position)>,
+        point: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let rows = &self.sheet.diff.rows;
+        hover::emit(
+            cx,
+            &mut self.hovered,
+            next.map(|(_, p)| p).filter(|p| p.line < rows.len()),
+            |position| {
+                let row = &rows[position.line];
+                UnifiedDiffEvent::Hovered {
+                    position,
+                    old: row.old,
+                    new: row.new,
+                    point,
+                }
+            },
+            UnifiedDiffEvent::HoverEnded,
+        );
+    }
 }
 
 impl Selecting for UnifiedDiff {
@@ -258,6 +295,8 @@ impl Render for UnifiedDiff {
         let emphasis = self.emphasis.clone();
         let selection = self.selection;
         let number = self.number_width();
+        let targets = hover::Targets::new();
+        let listener = targets.listener(view.clone(), Self::hover);
         let list = uniform_list("diff-lines", self.row_count(), move |range, _, _| {
             range
                 .map(|i| {
@@ -271,6 +310,7 @@ impl Render for UnifiedDiff {
                         _ => Side::Right,
                     };
                     let styled = sheet.styled(&p, i, side, selected, emphasis[i].clone());
+                    let target = targets.line((), i, &styled, tabs);
                     line_row(
                         view.clone(),
                         "diff-line",
@@ -286,7 +326,7 @@ impl Render for UnifiedDiff {
                     .child(number_cell(&p, number, row.old, in_selection))
                     .child(number_cell(&p, number, row.new, in_selection))
                     .child(sign_cell(&p, row))
-                    .child(code_cell(styled))
+                    .child(code_cell(styled).child(target))
                 })
                 .collect::<Vec<_>>()
         })
@@ -311,6 +351,7 @@ impl Render for UnifiedDiff {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.selecting = false),
             )
+            .child(listener)
             .child(list)
     }
 }

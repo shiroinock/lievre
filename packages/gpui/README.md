@@ -104,7 +104,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
 - `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
-- `--page components|diff|code|unified|split`：見本のページ。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。
+- `--page components|popover|diff|code|unified|split`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
 
@@ -117,6 +117,12 @@ lievre-gpui = { path = "…", features = ["lang-typescript", "lang-ruby"] }   # 
 ```
 
 CodeView・UnifiedDiff・SplitDiff のどれかを使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる。差分の2つも同じ割り当てを使う）。
+
+## 下の帯と hover
+
+`StatusBar::start` と `StatusBar::end` で、追加した順に帯の左右へ部品を並べます。`StatusItem` で文字・印・ボタンを置き、`KeyHint` でキーキャップと操作名を置けます。
+
+コードと差分の `Hovered` は、ポインタの下の文字が変わったときに、`Pressed` と同じ行・バイト位置と窓の座標 `point` を返します。差分では新旧の行番号、左右の差分では欄も返します。持ち主が表示する本文を用意し、描画時に `Popover::new("hover").at(point).child(MarkdownText::new(source))` を置きます。平文には `MarkdownText::plain(source)` を使います。`HoverEnded` で浮き出しを閉じられます。
 
 ## 差分と切り替え
 

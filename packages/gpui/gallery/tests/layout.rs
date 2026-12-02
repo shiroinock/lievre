@@ -37,6 +37,7 @@ use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileList
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::segmented::SegmentedControl;
 use lievre_gpui::ui::split::{self, Side, SplitDiff, SplitDiffEvent};
+use lievre_gpui::ui::status_bar::{self, KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
 use lievre_gpui::ui::unified::{self, UnifiedDiff, UnifiedDiffEvent};
@@ -474,6 +475,75 @@ fn banner(bench: &mut Bench, rows: &mut Vec<Row>) {
     rows.push(Row {
         name: "Banner 狭い帯の右端に操作を置く".into(),
         height,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
+fn status_bar(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let draw = |width| {
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(width))
+                .child(
+                    StatusBar::new("status")
+                        .start(StatusItem::text("0123456789abcdef0123456789"))
+                        .end(KeyHint::new("Esc", "戻る")),
+                )
+                .into_any_element()
+        }
+    };
+    let wide = bench.shoot(draw(320.0));
+    let narrow = bench.shoot(draw(144.0));
+    let mut problems = Vec::new();
+    for shot in [&wide, &narrow] {
+        let height = largest(&shot.quads).map_or(0.0, |q| q.bounds.size.height);
+        if height != status_bar::HEIGHT {
+            problems.push(format!(
+                "帯の高さが {height}px（{}px のはず）",
+                status_bar::HEIGHT
+            ));
+        }
+    }
+    let start = |shot: &Shot| {
+        shot.lines
+            .iter()
+            .min_by(|a, b| a.left.total_cmp(&b.left))
+            .copied()
+    };
+    if !matches!((start(&wide), start(&narrow)), (Some(wide), Some(narrow))
+        if (wide.left - narrow.left).abs() <= TOL_X
+            && narrow.right > narrow.left
+            && narrow.right + TOL_X < wide.right)
+    {
+        problems.push("狭い帯で左の文字が短く描かれない".into());
+    }
+    if let Some(band) = largest(&narrow.quads) {
+        let right = band.bounds.origin.x + band.bounds.size.width;
+        let bottom = band.bounds.origin.y + band.bounds.size.height;
+        if narrow
+            .lines
+            .iter()
+            .any(|line| line.right > right + TOL_X || line.underline >= bottom)
+        {
+            problems.push("狭い帯の文字が右か下にはみ出した".into());
+        }
+    }
+    let key = narrow
+        .quads
+        .iter()
+        .find(|q| q.color == Some(hsla(SCHEMES[0].paper.surface_raised)));
+    if !matches!((start(&narrow), key), (Some(text), Some(key))
+        if text.right <= key.bounds.origin.x + TOL_X)
+    {
+        problems.push("狭い帯で左の文字と右のキーキャップが重なる、または描かれない".into());
+    }
+    rows.push(Row {
+        name: "StatusBar 狭い帯で末尾を切り、一行に収める".into(),
+        height: status_bar::HEIGHT,
         l: 0.0,
         r: 0.0,
         t: 0.0,
@@ -1299,6 +1369,56 @@ fn code_view(bench: &mut Bench, rows: &mut Vec<Row>) {
         b: 0.0,
         problems,
     });
+
+    use code_view::CodeViewEvent::{HoverEnded, Hovered};
+    pressed.borrow_mut().clear();
+    let p = at(3, 4);
+    let same = gpui::point(p.x + px(1.0), p.y);
+    let gutter_point = gpui::point(px(list.origin.x + 2.0), p.y);
+    bench.cx.simulate_mouse_move(p, None, none);
+    bench.cx.simulate_mouse_move(same, None, none);
+    bench.cx.simulate_mouse_move(gutter_point, None, none);
+    bench.cx.simulate_mouse_move(p, None, none);
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: p,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-24.0))),
+        ..Default::default()
+    });
+    bench
+        .cx
+        .simulate_mouse_move(p, gpui::MouseButton::Left, none);
+    bench.cx.simulate_mouse_move(p, None, none);
+    bench.cx.simulate_event(gpui::MouseExitEvent {
+        position: p,
+        pressed_button: None,
+        modifiers: none,
+    });
+    let over_b = Hovered {
+        position: Position::new(3, 1),
+        point: p,
+    };
+    let expected = [
+        over_b.clone(),
+        HoverEnded,
+        over_b.clone(),
+        HoverEnded,
+        over_b,
+        HoverEnded,
+    ];
+    let got = pressed.borrow();
+    rows.push(Row {
+        name: "CodeView 文字・欄・スクロール・窓の外の hover".into(),
+        height: code_view::ROW,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems: if got.as_slice() == expected {
+            Vec::new()
+        } else {
+            vec![format!("hover の知らせが {got:?}（{expected:?} のはず）")]
+        },
+    });
 }
 
 /// UnifiedDiff：行は 24px、古い・新しいの行番号はどちらも欄の右から 12px 手前で右に寄せ、
@@ -1847,7 +1967,7 @@ fn split_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
                     new,
                     ..
                 } => Some((side, position, old, new)),
-                SplitDiffEvent::Viewed { .. } => None,
+                _ => None,
             });
             if got != want {
                 problems.push(format!("押した知らせが {got:?}（{want:?} のはず）"));
@@ -2460,9 +2580,14 @@ fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
     let mut rows = Vec::new();
+    if std::env::args().any(|arg| arg == "--status-bar") {
+        status_bar(&mut bench, &mut rows);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
+    status_bar(&mut bench, &mut rows);
     tabs(&mut bench, &mut rows);
     tabs_select(&mut bench, &mut rows);
     tabs_overflow(&mut bench, &mut rows);
@@ -2482,9 +2607,13 @@ fn main() -> ExitCode {
     split_scroll(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
+    report(&rows)
+}
+
+fn report(rows: &[Row]) -> ExitCode {
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");
     let mut failed = 0;
-    for row in &rows {
+    for row in rows {
         println!(
             "| {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:+.2} | {:+.2} | {} |",
             row.name,
