@@ -14,7 +14,7 @@ pub use super::button::Tone;
 /// 下の線 1px を除いた中が 40px で、32px の Button(Size::Sm)が上下 4px ずつ余白を残して収まる高さ。
 const HEIGHT: f32 = 41.0;
 
-/** 短い印と補足を一行で表示し、右端に操作を一つ置ける帯。 */
+/** 短い印と補足を一行で表示し、右端に操作を一つ置ける帯。neutral の地は面(surface)と同じ色で、下の 1px の線が本文との区切りになる。 */
 #[derive(IntoElement)]
 pub struct Banner {
     id: ElementId,
