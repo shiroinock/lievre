@@ -433,11 +433,26 @@ fn banner(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
     let height = largest(&shot.quads).map_or(0.0, |quad| quad.bounds.size.height);
     let mut problems = Vec::new();
-    if height != 32.0 {
-        problems.push(format!("高さ {height}px が 32px でない"));
+    if height != 40.0 {
+        problems.push(format!("高さ {height}px が 40px でない"));
     }
+    let band = largest(&shot.quads).map(|quad| quad.bounds);
     let button_bg = hsla(SCHEMES[0].paper.surface_raised);
-    if let Some(button) = shot.quads.iter().find(|q| q.color == Some(button_bg)) {
+    // 帯の地も surface_raised なので、帯より小さい箱から押す口を探す。
+    if let Some(button) = shot
+        .quads
+        .iter()
+        .find(|q| q.color == Some(button_bg) && q.bounds.size.height < height)
+    {
+        if let Some(band) = band {
+            let (top, bottom) = (
+                button.bounds.origin.y,
+                button.bounds.origin.y + button.bounds.size.height,
+            );
+            if top < band.origin.y || bottom > band.origin.y + band.size.height - 1.0 {
+                problems.push(format!("戻るの上下 {top}..{bottom}px が帯に収まらない"));
+            }
+        }
         let right = button.bounds.origin.x + button.bounds.size.width;
         let expected = 16.0 + 200.0 - tokens::space::S2;
         if (right - expected).abs() > TOL_X {

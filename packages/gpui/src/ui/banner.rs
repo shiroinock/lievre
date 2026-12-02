@@ -11,7 +11,8 @@ use crate::tokens::{Palette, space, text, weight};
 
 pub use super::button::Tone;
 
-const HEIGHT: f32 = 32.0;
+/// 32px の Button(Size::Sm)が上下 4px ずつ余白を残して収まる高さ。
+const HEIGHT: f32 = 40.0;
 
 /** 短い印と補足を一行で表示し、右端に操作を一つ置ける帯。 */
 #[derive(IntoElement)]
@@ -68,19 +69,21 @@ impl Banner {
     }
 }
 
-fn colors(p: &Palette, tone: Tone) -> (Color, Color) {
+/// 帯の地。Badge の地(neutral は surface_sunken)と同じ色にすると印の形が消えるので、neutral は
+/// surface_raised にする。字の色は tone に依らず text で、tone は地と印で伝える。
+fn background(p: &Palette, tone: Tone) -> Color {
     match tone {
-        Tone::Neutral => (p.muted, p.surface_sunken),
-        Tone::Info => (p.info, p.info_soft),
-        Tone::Danger => (p.danger, p.danger_soft),
-        Tone::Success => (p.success, p.success_soft),
+        Tone::Neutral => p.surface_raised,
+        Tone::Info => p.info_soft,
+        Tone::Danger => p.danger_soft,
+        Tone::Success => p.success_soft,
     }
 }
 
 impl RenderOnce for Banner {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = cx.palette();
-        let (fg, bg) = colors(p, self.tone);
+        let bg = background(p, self.tone);
         div()
             .id(self.id)
             .flex()
@@ -93,8 +96,13 @@ impl RenderOnce for Banner {
             .border_b_1()
             .border_color(hsla(p.border))
             .bg(hsla(bg))
-            .text_color(hsla(fg))
-            .child(Badge::new(self.label))
+            .role(if self.tone == Tone::Danger {
+                gpui::Role::Alert
+            } else {
+                gpui::Role::Status
+            })
+            .aria_label(self.text.clone())
+            .child(Badge::new(self.label).tone(self.tone))
             .child(
                 div()
                     .flex_1()
@@ -118,20 +126,14 @@ mod tests {
     use crate::{core::color::contrast, tokens::SCHEMES};
 
     #[test]
-    fn uses_badge_color_pairs() {
+    fn text_is_readable_on_every_background() {
         for scheme in SCHEMES {
             for p in [&scheme.paper, &scheme.ink] {
-                for (tone, expected) in [
-                    (Tone::Neutral, (p.muted, p.surface_sunken)),
-                    (Tone::Info, (p.info, p.info_soft)),
-                    (Tone::Danger, (p.danger, p.danger_soft)),
-                    (Tone::Success, (p.success, p.success_soft)),
-                ] {
-                    let (fg, bg) = colors(p, tone);
-                    assert_eq!((fg, bg), expected);
-                    assert!(contrast(fg, bg) >= 4.5);
-                    assert!(contrast(p.text, bg) >= 4.5);
+                for tone in [Tone::Neutral, Tone::Info, Tone::Danger, Tone::Success] {
+                    assert!(contrast(p.text, background(p, tone)) >= 4.5);
                 }
+                // 印の地(Badge の neutral)が帯の地と同じだと、印の形が消える。
+                assert_ne!(background(p, Tone::Neutral), p.surface_sunken);
             }
         }
     }
@@ -148,10 +150,5 @@ mod tests {
     fn keeps_the_text_on_one_line() {
         let banner = Banner::new("banner-outside", "PR 外").text("verify!\r\nから");
         assert_eq!(banner.text.as_ref(), "verify! から");
-    }
-
-    #[test]
-    fn height_is_fixed() {
-        assert_eq!(HEIGHT, 32.0);
     }
 }
