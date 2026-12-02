@@ -438,7 +438,7 @@ fn banner(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
     let band = largest(&shot.quads).map(|quad| quad.bounds);
     let button_bg = hsla(SCHEMES[0].paper.surface_raised);
-    // 帯の地も surface_raised なので、帯より小さい箱から押す口を探す。
+    // 帯より小さい箱から押す口を探す。
     if let Some(button) = shot
         .quads
         .iter()

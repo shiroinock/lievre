@@ -27,9 +27,10 @@ pub struct Banner {
 impl Banner {
     /** 帯を識別する ID と、左端に表示する短い印を指定する。 */
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        let label: SharedString = label.into();
         Self {
             id: id.into(),
-            label: label.into(),
+            label: one_line(&label).into(),
             text: SharedString::default(),
             tone: Tone::Neutral,
             action: None,
@@ -38,7 +39,8 @@ impl Banner {
 
     /** 印の右に置く短い補足。改行は空白にし、幅が足りないときは末尾を省略する。 */
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
-        self.text = one_line(text.into().as_ref()).into();
+        let text: SharedString = text.into();
+        self.text = one_line(&text).into();
         self
     }
 
@@ -75,25 +77,12 @@ fn background(p: &Palette, tone: Tone) -> Color {
     }
 }
 
-/// 制御文字(改行・タブなど)と行の区切りを、続けて1つの空白にする。
+/// 制御文字(改行・タブなど)と行の区切りを空白とみなし、前後の空白を落として、続く空白を1つにする。
 fn one_line(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut gap = false;
-    for c in text.chars() {
-        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
-            gap = true;
-        } else {
-            if gap {
-                out.push(' ');
-                gap = false;
-            }
-            out.push(c);
-        }
-    }
-    if gap {
-        out.push(' ');
-    }
-    out
+    text.split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl RenderOnce for Banner {
@@ -113,17 +102,18 @@ impl RenderOnce for Banner {
             .border_color(hsla(p.border))
             .overflow_hidden()
             .bg(hsla(bg))
-            .role(if self.tone == Tone::Danger {
-                gpui::Role::Alert
-            } else {
-                gpui::Role::Status
-            })
+            .role(gpui::Role::Status)
             .aria_label(if self.text.is_empty() {
                 self.label.clone()
             } else {
                 format!("{} {}", self.label, self.text).into()
             })
-            .child(Badge::new(self.label.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(Badge::new(self.label.clone())),
+            )
             .child(
                 div()
                     .flex_1()
@@ -168,6 +158,13 @@ mod tests {
         assert!(banner.text.is_empty());
         assert!(banner.action.is_none());
         assert!(banner.tone == Tone::Neutral);
+    }
+
+    #[test]
+    fn blank_text_and_label_become_empty_or_one_line() {
+        let banner = Banner::new("b", "PR\n外").text("\n ");
+        assert!(banner.text.is_empty());
+        assert_eq!(banner.label.as_ref(), "PR 外");
     }
 
     #[test]
