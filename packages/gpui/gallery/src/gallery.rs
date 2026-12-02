@@ -10,6 +10,7 @@ use lievre_gpui::core::diff::{self, FileDiff};
 use lievre_gpui::core::line;
 use lievre_gpui::core::syntax::{Language, Syntax};
 use lievre_gpui::tokens::{self, radius, space, text, weight};
+use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
@@ -573,6 +574,32 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
                             &["全部", "未読", "済"],
                             Size::Sm,
                         )),
+                ),
+        )
+        .child(
+            panel("知らせの帯", cx)
+                .child(
+                    Banner::new("banner-outside", "PR 外")
+                        .text("verify! から")
+                        .action("戻る", {
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                view.update(cx, |this, cx| {
+                                    this.file_tab = 0;
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                )
+                .child(
+                    Banner::new("banner-info", "情報")
+                        .text("表示を更新")
+                        .tone(Tone::Info),
+                )
+                .child(
+                    Banner::new("banner-danger", "エラー")
+                        .text("読み込みに失敗")
+                        .tone(Tone::Danger),
                 ),
         )
         .child(

@@ -28,6 +28,7 @@ use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
 use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
+use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GUTTER_TARGET, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
@@ -412,6 +413,73 @@ fn badges(bench: &mut Bench, rows: &mut Vec<Row>) {
             rows.push(row);
         }
     }
+}
+
+fn banner(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let clicked = Rc::new(Cell::new(false));
+    let shot = bench.shoot({
+        let clicked = clicked.clone();
+        move |_, _| {
+            let clicked = clicked.clone();
+            div()
+                .w(px(200.0))
+                .child(
+                    Banner::new("outside", "PR 外")
+                        .text("verify! から開いたファイルの知らせ")
+                        .action("戻る", move |_, _, _| clicked.set(true)),
+                )
+                .into_any_element()
+        }
+    });
+    let height = largest(&shot.quads).map_or(0.0, |quad| quad.bounds.size.height);
+    let mut problems = Vec::new();
+    if height != 41.0 {
+        problems.push(format!("高さ {height}px が 41px でない"));
+    }
+    let band = largest(&shot.quads).map(|quad| quad.bounds);
+    let button_bg = hsla(SCHEMES[0].paper.surface_raised);
+    // 帯より小さい箱から押す口を探す。
+    if let Some(button) = shot
+        .quads
+        .iter()
+        .find(|q| q.color == Some(button_bg) && q.bounds.size.height < height)
+    {
+        if let Some(band) = band {
+            let (top, bottom) = (
+                button.bounds.origin.y,
+                button.bounds.origin.y + button.bounds.size.height,
+            );
+            if top < band.origin.y || bottom > band.origin.y + band.size.height - 1.0 {
+                problems.push(format!("戻るの上下 {top}..{bottom}px が帯に収まらない"));
+            }
+        }
+        let right = button.bounds.origin.x + button.bounds.size.width;
+        let expected = 16.0 + 200.0 - tokens::space::S2;
+        if (right - expected).abs() > TOL_X {
+            problems.push(format!("戻るの右端 {right}px が {expected}px でない"));
+        }
+        bench.cx.simulate_click(
+            gpui::point(
+                px(button.bounds.origin.x + button.bounds.size.width / 2.0),
+                px(button.bounds.origin.y + button.bounds.size.height / 2.0),
+            ),
+            gpui::Modifiers::default(),
+        );
+        if !clicked.get() {
+            problems.push("戻るを押しても処理が呼ばれない".into());
+        }
+    } else {
+        problems.push("戻るのボタンが見つからない".into());
+    }
+    rows.push(Row {
+        name: "Banner 狭い帯の右端に操作を置く".into(),
+        height,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
 }
 
 /// タブ：選んだタブの下の線（2px）が、そのタブの左右と下の端になる。上下は並び全体の箱で測る。
@@ -2394,6 +2462,7 @@ fn main() -> ExitCode {
     let mut rows = Vec::new();
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
+    banner(&mut bench, &mut rows);
     tabs(&mut bench, &mut rows);
     tabs_select(&mut bench, &mut rows);
     tabs_overflow(&mut bench, &mut rows);
