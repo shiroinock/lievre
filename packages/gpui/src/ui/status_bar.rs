@@ -34,13 +34,13 @@ impl StatusBar {
         }
     }
 
-    /** 左の並びの末尾に部品を足す。 */
+    /** 左の並びの末尾に部品を足す。高さは 24px までの要素(StatusItem・KeyHint)を置く。これより高い要素は上下が切れる。 */
     pub fn start(mut self, item: impl IntoElement) -> Self {
         self.start.push(item.into_any_element());
         self
     }
 
-    /** 右の並びの末尾に部品を足す。 */
+    /** 右の並びの末尾に部品を足す。高さは 24px までの要素(StatusItem・KeyHint)を置く。これより高い要素は上下が切れる。 */
     pub fn end(mut self, item: impl IntoElement) -> Self {
         self.end.push(item.into_any_element());
         self
