@@ -1,7 +1,7 @@
 //! The gallery window: the components on one page and the diff parts on another.
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, canvas, div, px,
+    Window, canvas, div, point, px,
 };
 
 use crate::samples;
@@ -16,8 +16,11 @@ use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::Kbd;
+use lievre_gpui::ui::markdown::MarkdownText;
+use lievre_gpui::ui::popover::Popover;
 use lievre_gpui::ui::segmented::SegmentedControl;
 use lievre_gpui::ui::split::{Side, SplitDiff, SplitDiffEvent};
+use lievre_gpui::ui::status_bar::{KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
 use lievre_gpui::ui::tracked::Tracked;
@@ -27,6 +30,7 @@ use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Components,
+    Popover,
     Diff,
     Code,
     Unified,
@@ -41,6 +45,7 @@ impl Page {
     pub fn name(&self) -> &'static str {
         match self {
             Page::Components => "components",
+            Page::Popover => "popover",
             Page::Diff => "diff",
             Page::Code => "code",
             Page::Unified => "unified",
@@ -50,6 +55,7 @@ impl Page {
     pub fn size(&self) -> (f32, f32) {
         match self {
             Page::Components => (1200.0, 1040.0),
+            Page::Popover => (640.0, 440.0),
             Page::Diff => (1200.0, 840.0),
             Page::Code | Page::Unified | Page::Split => (1200.0, 760.0),
         }
@@ -184,6 +190,7 @@ pub struct Gallery {
     many_tab: usize,
     segment: [usize; 2],
     file: usize,
+    trusted: bool,
 }
 
 impl Gallery {
@@ -203,9 +210,10 @@ impl Gallery {
             many_tab: 14,
             segment: [1, 0],
             file: 0,
+            trusted: false,
         };
         match page {
-            Page::Components => {}
+            Page::Components | Page::Popover => {}
             Page::Diff => {
                 gallery.open_samples(cx);
                 gallery.open_short_hunks(cx);
@@ -291,9 +299,10 @@ impl Gallery {
             t.elapsed().as_secs_f64() * 1000.0
         ));
         cx.subscribe(&view, |this, _, event, cx| {
-            let CodeViewEvent::Pressed { position, .. } = event;
-            this.pressed = Some(*position);
-            cx.notify();
+            if let CodeViewEvent::Pressed { position, .. } = event {
+                this.pressed = Some(*position);
+                cx.notify();
+            }
         })
         .detach();
         self.code_name = name.into();
@@ -648,7 +657,7 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
                     Text::new(line).mono(start..end)
                 }),
         )
-        .child(panel("下の帯", cx).child(status_bar(cx)));
+        .child(panel("下の帯", cx).child(status_bar(gallery.trusted, view)));
     div().flex().gap(px(space::S4)).child(left).child(right)
 }
 
@@ -995,34 +1004,45 @@ fn short_hunks(
         ))
 }
 
-/// L6: names and short marks, no sentences.
-fn status_bar(cx: &App) -> impl IntoElement {
-    let p = cx.palette();
-    let sep = || div().text_color(hsla(p.subtle)).child("·");
-    div()
-        .flex()
-        .gap(px(space::S2))
-        .px(px(space::S3))
-        .h(px(28.0))
-        .items_center()
-        .bg(hsla(p.surface_sunken))
-        .rounded(px(radius::SM))
-        .font(mono(weight::REGULAR))
-        .text_size(px(text::MONO_MIN))
-        .text_color(hsla(p.muted))
+/// 下の帯に短い状態と操作を並べる。
+fn status_bar(trusted: bool, gallery: Entity<Gallery>) -> StatusBar {
+    let bar = StatusBar::new("lsp-status")
+        .start(StatusItem::badge("ruby-lsp ✓", Tone::Success))
+        .start(StatusItem::badge("ts-ls off", Tone::Neutral));
+    let bar = if trusted {
+        bar.start(StatusItem::badge("信頼済み", Tone::Info))
+    } else {
+        bar.start(StatusItem::button(
+            "trust",
+            "信頼する",
+            move |_, _, cx| {
+                gallery.update(cx, |this, cx| {
+                    this.trusted = true;
+                    cx.notify();
+                });
+            },
+        ))
+    };
+    bar.end(StatusItem::text("3f9c2e1"))
+        .end(KeyHint::new("⌃-", "戻る"))
+}
+
+/// 書き出しでも見えるように、コードの下に浮き出しを開いておく。
+fn popover_sample(cx: &App) -> impl IntoElement {
+    const SOURCE: &str = "# 位置\n\nソースの `Position` を返す。\n\n```rust\nfn position(&self) -> Position\n```\n\n- 行番号は 0 から\n- 列はバイトで数える";
+    panel("浮き出し", cx)
+        .h(px(340.0))
         .child(
             div()
-                .flex()
-                .gap(px(space::S1))
-                .child("ruby-lsp")
-                .child(div().text_color(hsla(p.success)).child("✓")),
+                .font(mono(weight::REGULAR))
+                .text_size(px(text::MONO_MIN))
+                .child("let at = source.position();"),
         )
-        .child(sep())
-        .child("ts-ls off")
-        .child(sep())
-        .child("3f9c2e1")
-        .child(sep())
-        .child("⌃- 戻る")
+        .child(
+            Popover::new("position-hover")
+                .at(point(px(152.0), px(144.0)))
+                .child(MarkdownText::new(SOURCE)),
+        )
 }
 
 impl Render for Gallery {
@@ -1038,6 +1058,7 @@ impl Render for Gallery {
             .child(Badge::new(theme.mode.name()));
         let body = match self.page {
             Page::Components => components(self, cx.entity(), cx).into_any_element(),
+            Page::Popover => popover_sample(cx).into_any_element(),
             Page::Diff => {
                 let view = cx.entity();
                 let columns = self.samples.iter().enumerate().map(|(i, sample)| {

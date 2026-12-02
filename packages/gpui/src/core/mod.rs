@@ -6,6 +6,7 @@ pub mod color;
 pub mod diff;
 pub mod kinsoku;
 pub mod line;
+pub(crate) mod markdown;
 pub mod rules;
 pub mod schemes;
 pub mod syntax;

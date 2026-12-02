@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use gpui::{
     App, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Render,
-    ScrollStrategy, Styled, TextLayout, UniformListScrollHandle, Window, div,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
+    Point, Render, ScrollStrategy, Styled, TextLayout, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder, px, uniform_list,
 };
 
@@ -28,7 +28,7 @@ use super::diff::{
     GUTTER, ROW, SIGN, Sheet, band_cell, code_cell, frame, number_cell, number_width, row_ground,
     sign_cell,
 };
-use super::{ActiveTheme, hsla};
+use super::{ActiveTheme, hover, hsla};
 use crate::core::code::{Position, Selection, Tabs};
 use crate::core::diff::{self, FileDiff, SplitRow};
 use crate::core::syntax::{Span, Syntax};
@@ -52,6 +52,16 @@ pub enum SplitDiffEvent {
         new: Option<u32>,
         modifiers: Modifiers,
     },
+    /** ポインタの下の文字や欄が変わった。新旧の行番号は Pressed と同じで、点は窓の座標。 */
+    Hovered {
+        side: Side,
+        position: Position,
+        old: Option<u32>,
+        new: Option<u32>,
+        point: Point<Pixels>,
+    },
+    /** ポインタが文字から外れたか、押下やスクロールで hover が終わった。 */
+    HoverEnded,
     /// The "viewed" checkbox of `hunk` was set to `viewed` (only with the hunk gutter shown).
     Viewed { hunk: usize, viewed: bool },
 }
@@ -75,6 +85,7 @@ pub struct SplitDiff {
     selection: Option<(Side, Selection)>,
     /// The column the held pointer is selecting in.
     selecting: Option<Side>,
+    hovered: Option<(Side, Position)>,
     /// Where the held pointer started, when it started on an empty cell and so selects nothing
     /// yet.
     from_filler: Option<(Side, Position)>,
@@ -99,6 +110,7 @@ impl SplitDiff {
             pairs: Arc::default(),
             selection: None,
             selecting: None,
+            hovered: None,
             from_filler: None,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
@@ -109,6 +121,7 @@ impl SplitDiff {
 
     /// Replaces the diff (the selection, the colors and the "viewed" marks are dropped).
     pub fn set_diff(&mut self, diff: FileDiff, cx: &mut Context<Self>) {
+        self.hover(None, Point::default(), cx);
         let (rows, bands) = diff::split(&diff);
         let at = diff::split_positions(&rows, diff.rows.len());
         let emphasis = diff::split_emphasis(&diff, &rows);
@@ -342,6 +355,31 @@ impl SplitDiff {
         self.selecting = None;
         self.from_filler = None;
     }
+
+    fn hover(
+        &mut self,
+        next: Option<(Side, Position)>,
+        point: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let rows = &self.sheet.diff.rows;
+        hover::emit(
+            cx,
+            &mut self.hovered,
+            next.filter(|(_, p)| p.line < rows.len()),
+            |(side, position)| {
+                let row = &rows[position.line];
+                SplitDiffEvent::Hovered {
+                    side,
+                    position,
+                    old: row.old,
+                    new: row.new,
+                    point,
+                }
+            },
+            SplitDiffEvent::HoverEnded,
+        );
+    }
 }
 
 /// The text of a cell as laid out, to find the byte under the pointer.
@@ -355,6 +393,7 @@ fn split_row(
     p: &crate::tokens::Palette,
     selection: Option<(Side, Selection)>,
     at: usize,
+    targets: &hover::Targets<Side>,
 ) -> gpui::Stateful<Div> {
     let row = &pairs.rows[at];
     let number = number_width(sheet.digits);
@@ -373,6 +412,7 @@ fn split_row(
                     .and_then(|(_, s)| shown_selection(Some(s), i, line.text.len(), tabs));
                 let in_selection = selected.is_some();
                 let styled = sheet.styled(p, i, side, selected, pairs.emphasis[i].clone());
+                let target = targets.line(side, i, &styled, tabs);
                 drawn[side as usize] = Some((i, styled.layout().clone(), tabs.clone()));
                 let n = match side {
                     Side::Left => line.old,
@@ -382,7 +422,7 @@ fn split_row(
                     .child(div().flex_none().w(px(NUMBER_GAP)))
                     .child(number_cell(p, number, n, in_selection))
                     .child(sign_cell(p, line))
-                    .child(code_cell(styled))
+                    .child(code_cell(styled).child(target))
             }
         };
         (side, cell)
@@ -440,9 +480,11 @@ impl Render for SplitDiff {
         let sheet = self.sheet.clone();
         let pairs = self.pairs.clone();
         let selection = self.selection;
+        let targets = hover::Targets::new();
+        let listener = targets.listener(view.clone(), Self::hover);
         let list = uniform_list("split-lines", self.row_count(), move |range, _, _| {
             range
-                .map(|at| split_row(&view, &sheet, &pairs, &p, selection, at))
+                .map(|at| split_row(&view, &sheet, &pairs, &p, selection, at, &targets))
                 .collect::<Vec<_>>()
         })
         .when(self.sheet.hunks, |list| {
@@ -466,6 +508,7 @@ impl Render for SplitDiff {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.release()),
             )
+            .child(listener)
             .child(list)
     }
 }

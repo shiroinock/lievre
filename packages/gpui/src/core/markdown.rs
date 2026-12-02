@@ -1,0 +1,213 @@
+//! hover の本文に使う Markdown の読み取り。
+use std::ops::Range;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Block {
+    Paragraph(Inline),
+    Heading(Inline),
+    Bullet(Inline),
+    Code(String),
+    Rule,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Inline {
+    pub text: String,
+    pub mono: Vec<Range<usize>>,
+}
+
+impl Inline {
+    pub fn plain(text: String) -> Self {
+        Self {
+            text,
+            mono: Vec::new(),
+        }
+    }
+}
+
+/// 空行で段落を分け、フェンス・見出し・箇条書き・水平線を拾う。
+pub(crate) fn parse(source: &str) -> Vec<Block> {
+    let mut lines = source.lines().peekable();
+    let mut blocks = Vec::new();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let fence = run(line, b'`');
+        if fence >= 3 {
+            let mut code = Vec::new();
+            for line in lines.by_ref() {
+                let close = line.trim();
+                let count = run(close, b'`');
+                if count >= fence && close[count..].is_empty() {
+                    break;
+                }
+                code.push(line);
+            }
+            blocks.push(Block::Code(code.join("\n")));
+        } else if let Some(heading) = heading(line) {
+            blocks.push(Block::Heading(inline(heading)));
+        } else if let Some(item) = bullet(line) {
+            blocks.push(Block::Bullet(inline(item)));
+        } else if line == "---" {
+            blocks.push(Block::Rule);
+        } else {
+            let mut paragraph = String::from(line);
+            while let Some(line) = lines.peek().map(|line| line.trim()) {
+                if line.is_empty()
+                    || run(line, b'`') >= 3
+                    || heading(line).is_some()
+                    || bullet(line).is_some()
+                    || line == "---"
+                {
+                    break;
+                }
+                paragraph.push(' ');
+                paragraph.push_str(line);
+                lines.next();
+            }
+            blocks.push(Block::Paragraph(inline(&paragraph)));
+        }
+    }
+    blocks
+}
+
+fn run(text: &str, byte: u8) -> usize {
+    text.bytes().take_while(|&b| b == byte).count()
+}
+
+fn heading(text: &str) -> Option<&str> {
+    let count = run(text, b'#');
+    (1..=6)
+        .contains(&count)
+        .then(|| text[count..].strip_prefix(' '))
+        .flatten()
+}
+
+fn bullet(text: &str) -> Option<&str> {
+    text.strip_prefix("- ").or_else(|| text.strip_prefix("* "))
+}
+
+/// 同じ数のバッククォートで囲われたコードを拾う。
+fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
+    let mut rest = &text[delimiter..];
+    while let Some(start) = rest.find('`') {
+        let count = run(&rest[start..], b'`');
+        if count == delimiter {
+            let end = text.len() - rest.len() + start;
+            return Some((&text[delimiter..end], &text[end + count..]));
+        }
+        rest = &rest[start + count..];
+    }
+    None
+}
+
+fn link(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('[')?;
+    let end = text.find(['[', ']'])?;
+    let label = &text[..end];
+    let destination = text[end..].strip_prefix("](")?;
+    let mut depth = 0;
+    for (i, c) in destination.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some((label, &destination[i + 1..])),
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// 強調の記号と HTML は字のまま残し、リンクはラベルだけにする。
+fn inline(mut source: &str) -> Inline {
+    let mut result = Inline::plain(String::new());
+    while !source.is_empty() {
+        let count = run(source, b'`');
+        if count > 0 {
+            if let Some((code, rest)) = code_span(source, count) {
+                let start = result.text.len();
+                result.text.push_str(code);
+                result.mono.push(start..result.text.len());
+                source = rest;
+            } else {
+                result.text.push_str(&source[..count]);
+                source = &source[count..];
+            }
+        } else if let Some((label, rest)) = link(source) {
+            let label = inline(label);
+            let start = result.text.len();
+            result.text.push_str(&label.text);
+            result.mono.extend(
+                label
+                    .mono
+                    .into_iter()
+                    .map(|r| start + r.start..start + r.end),
+            );
+            source = rest;
+        } else {
+            let end = source
+                .char_indices()
+                .map(|(i, _)| i)
+                .skip(1)
+                .find(|&i| matches!(source.as_bytes()[i], b'`' | b'['))
+                .unwrap_or(source.len());
+            result.text.push_str(&source[..end]);
+            source = &source[end..];
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_supported_blocks() {
+        let source = "# 型\r\n説明の続き\r\n\r\n本文\r\n続き\r\n- 一\r\n* 二\r\n---\r\n```rust\r\n  let x = 1;\r\n\r\n```\r\n次";
+        let plain = |s: &str| Inline::plain(s.into());
+        assert_eq!(
+            parse(source),
+            [
+                Block::Heading(plain("型")),
+                Block::Paragraph(plain("説明の続き")),
+                Block::Paragraph(plain("本文 続き")),
+                Block::Bullet(plain("一")),
+                Block::Bullet(plain("二")),
+                Block::Rule,
+                Block::Code("  let x = 1;\n".into()),
+                Block::Paragraph(plain("次")),
+            ]
+        );
+    }
+
+    #[test]
+    fn inline_code_uses_utf8_bytes_and_links_keep_only_the_label() {
+        assert_eq!(
+            inline("日 `型` と [`x`](https://example.com/(x))"),
+            Inline {
+                text: "日 型 と x".into(),
+                mono: vec![4..7, 12..13],
+            }
+        );
+        assert_eq!(inline("``a`b``").text, "a`b");
+    }
+
+    #[test]
+    fn preserves_emphasis_html_and_incomplete_inline_markers() {
+        let source = "*強調* _字_ <b>字</b> [未完](url `未完";
+        assert_eq!(inline(source), Inline::plain(source.into()));
+        assert_eq!(parse(""), []);
+    }
+
+    #[test]
+    fn a_longer_fence_can_contain_shorter_fences() {
+        assert_eq!(
+            parse("````md\n```\na\n````"),
+            [Block::Code("```\na".into())]
+        );
+        assert_eq!(parse("```\na"), [Block::Code("a".into())]);
+    }
+}

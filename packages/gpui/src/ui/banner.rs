@@ -89,7 +89,7 @@ fn invisible(c: char) -> bool {
 }
 
 /// 見えない文字を除き、制御文字と空白を区切りとして、前後を落として続く空白を1つにする。
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.chars()
         .filter(|c| !invisible(*c))
         .collect::<String>()

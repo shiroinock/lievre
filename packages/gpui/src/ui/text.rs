@@ -28,6 +28,7 @@ pub struct Text {
     content: SharedString,
     size: TextSize,
     muted: bool,
+    bold: bool,
     mono: Vec<Range<usize>>,
 }
 
@@ -37,6 +38,7 @@ impl Text {
             content: content.into(),
             size: TextSize::Body,
             muted: false,
+            bold: false,
             mono: Vec::new(),
         }
     }
@@ -46,6 +48,10 @@ impl Text {
     }
     pub fn muted(mut self) -> Self {
         self.muted = true;
+        self
+    }
+    pub(super) fn bold(mut self) -> Self {
+        self.bold = true;
         self
     }
     /// Sets a byte range in the mono face, like `<span className="lv-mono">`.
@@ -64,12 +70,17 @@ impl RenderOnce for Text {
         };
         let p = cx.palette();
         let color = hsla(if self.muted { p.muted } else { p.text });
+        let weight = if self.bold {
+            weight::BOLD
+        } else {
+            weight::REGULAR
+        };
         div()
-            .font(sans(weight::REGULAR))
+            .font(sans(weight))
             .text_size(px(size))
             .line_height(px(line::body(size)))
             .text_color(color)
-            .child(trimmed(self.content, color, &self.mono))
+            .child(trimmed(self.content, color, &self.mono, weight))
     }
 }
 
@@ -154,15 +165,20 @@ use gpui::{InteractiveElement, StatefulInteractiveElement};
 
 /// The text as runs: `halt` on the punctuation that meets another (kinsoku::trim_pairs), and the
 /// mono face on `mono` ranges (`.lv-mono` inside a paragraph: same size, the 1:2 face).
-fn trimmed(content: SharedString, color: Hsla, mono_ranges: &[Range<usize>]) -> StyledText {
+fn trimmed(
+    content: SharedString,
+    color: Hsla,
+    mono_ranges: &[Range<usize>],
+    weight: u16,
+) -> StyledText {
     let halts = kinsoku::trim_pairs(&content);
     let font_at = |i: usize| -> Font {
         if mono_ranges.iter().any(|r| r.contains(&i)) {
-            mono(weight::REGULAR)
+            mono(weight)
         } else if halts.iter().any(|r| r.contains(&i)) {
-            sans_halt(weight::REGULAR)
+            sans_halt(weight)
         } else {
-            sans(weight::REGULAR)
+            sans(weight)
         }
     };
     let mut runs: Vec<TextRun> = Vec::new();
