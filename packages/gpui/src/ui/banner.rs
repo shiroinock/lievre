@@ -56,6 +56,8 @@ impl Banner {
         label: impl Into<SharedString>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
+        let label: SharedString = label.into();
+        let label: SharedString = one_line(&label).into();
         self.action = Some(
             Button::new((self.id.clone(), "action"), label)
                 .variant(Variant::Secondary)
@@ -77,12 +79,12 @@ fn background(p: &Palette, tone: Tone) -> Color {
     }
 }
 
-/// 向きや幅を変える見えない文字(ゼロ幅・bidi の制御)。外から来た文字列で表示の並びを偽らせない。
+/// 表示の並びを偽れる、向きを変える制御(埋め込み・上書き・分離・ALM)とゼロ幅の空白。
+/// 絵文字や文字のつながりに使う ZWJ・ZWNJ と、LRM・RLM は残す。
 fn invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}' | '\u{FEFF}'
+        '\u{200B}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
     )
 }
 
@@ -186,8 +188,10 @@ mod tests {
 
     #[test]
     fn drops_invisible_direction_marks() {
-        let banner = Banner::new("b", "").text("a\u{202E}b\u{200B}c");
+        let banner = Banner::new("b", "").text("a\u{202E}b\u{200B}c\u{061C}");
         assert_eq!(banner.text.as_ref(), "abc");
+        let family = "👨\u{200D}👩\u{200D}👧";
+        assert_eq!(Banner::new("b", "").text(family).text.as_ref(), family);
         assert!(banner.label.is_empty());
     }
 
