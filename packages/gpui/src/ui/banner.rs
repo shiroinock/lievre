@@ -11,8 +11,8 @@ use crate::tokens::{Palette, space, text, weight};
 
 pub use super::button::Tone;
 
-/// 32px の Button(Size::Sm)が上下 4px ずつ余白を残して収まる高さ。
-const HEIGHT: f32 = 40.0;
+/// 下の線 1px を除いた中が 40px で、32px の Button(Size::Sm)が上下 4px ずつ余白を残して収まる高さ。
+const HEIGHT: f32 = 41.0;
 
 /** 短い印と補足を一行で表示し、右端に操作を一つ置ける帯。 */
 #[derive(IntoElement)]
@@ -38,12 +38,7 @@ impl Banner {
 
     /** 印の右に置く短い補足。改行は空白にし、幅が足りないときは末尾を省略する。 */
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
-        let text = text.into();
-        self.text = if text.contains(['\r', '\n']) {
-            text.replace("\r\n", " ").replace(['\r', '\n'], " ").into()
-        } else {
-            text
-        };
+        self.text = one_line(text.into().as_ref()).into();
         self
     }
 
@@ -69,15 +64,36 @@ impl Banner {
     }
 }
 
-/// 帯の地。Badge の地(neutral は surface_sunken)と同じ色にすると印の形が消えるので、neutral は
-/// surface_raised にする。字の色は tone に依らず text で、tone は地と印で伝える。
+/// 帯の地。印の Badge は常に neutral(surface_sunken)で、口の Secondary ボタンは surface_raised なので、
+/// どの tone でもこの2色と違う地にする。字の色は tone に依らず text で、tone は地で伝える。
 fn background(p: &Palette, tone: Tone) -> Color {
     match tone {
-        Tone::Neutral => p.surface_raised,
+        Tone::Neutral => p.surface,
         Tone::Info => p.info_soft,
         Tone::Danger => p.danger_soft,
         Tone::Success => p.success_soft,
     }
+}
+
+/// 制御文字(改行・タブなど)と行の区切りを、続けて1つの空白にする。
+fn one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+            gap = true;
+        } else {
+            if gap {
+                out.push(' ');
+                gap = false;
+            }
+            out.push(c);
+        }
+    }
+    if gap {
+        out.push(' ');
+    }
+    out
 }
 
 impl RenderOnce for Banner {
@@ -95,14 +111,19 @@ impl RenderOnce for Banner {
             .px(px(space::S2))
             .border_b_1()
             .border_color(hsla(p.border))
+            .overflow_hidden()
             .bg(hsla(bg))
             .role(if self.tone == Tone::Danger {
                 gpui::Role::Alert
             } else {
                 gpui::Role::Status
             })
-            .aria_label(self.text.clone())
-            .child(Badge::new(self.label).tone(self.tone))
+            .aria_label(if self.text.is_empty() {
+                self.label.clone()
+            } else {
+                format!("{} {}", self.label, self.text).into()
+            })
+            .child(Badge::new(self.label.clone()))
             .child(
                 div()
                     .flex_1()
@@ -132,8 +153,11 @@ mod tests {
                 for tone in [Tone::Neutral, Tone::Info, Tone::Danger, Tone::Success] {
                     assert!(contrast(p.text, background(p, tone)) >= 4.5);
                 }
-                // 印の地(Badge の neutral)が帯の地と同じだと、印の形が消える。
-                assert_ne!(background(p, Tone::Neutral), p.surface_sunken);
+                // 印(Badge の neutral)と口(Secondary ボタン)の地と同じだと、形が消える。
+                for tone in [Tone::Neutral, Tone::Info, Tone::Danger, Tone::Success] {
+                    assert_ne!(background(p, tone), p.surface_sunken);
+                    assert_ne!(background(p, tone), p.surface_raised);
+                }
             }
         }
     }
@@ -148,7 +172,7 @@ mod tests {
 
     #[test]
     fn keeps_the_text_on_one_line() {
-        let banner = Banner::new("banner-outside", "PR 外").text("verify!\r\nから");
-        assert_eq!(banner.text.as_ref(), "verify! から");
+        let banner = Banner::new("banner-outside", "PR 外").text("verify!\r\nから\u{2028}x\ty");
+        assert_eq!(banner.text.as_ref(), "verify! から x y");
     }
 }

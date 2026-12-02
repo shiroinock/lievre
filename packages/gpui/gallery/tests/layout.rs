@@ -433,8 +433,8 @@ fn banner(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
     let height = largest(&shot.quads).map_or(0.0, |quad| quad.bounds.size.height);
     let mut problems = Vec::new();
-    if height != 40.0 {
-        problems.push(format!("高さ {height}px が 40px でない"));
+    if height != 41.0 {
+        problems.push(format!("高さ {height}px が 41px でない"));
     }
     let band = largest(&shot.quads).map(|quad| quad.bounds);
     let button_bg = hsla(SCHEMES[0].paper.surface_raised);
