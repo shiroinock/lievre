@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   dept:
-    uses: shiroinock/workflows/.github/workflows/dept.yml@d67fda04025e4ca94303686c401740d374b6e322
+    uses: shiroinock/workflows/.github/workflows/dept.yml@6aa6bb05960cc639994f6a45cb84010268e8305e
     permissions:
       contents: write # push the badge branch
     # with:
