@@ -37,7 +37,7 @@
     "overlay": "#0c111666",
     "focus": "var(--lv-accent)",
     "old-token": "#000000",
-    "diff-filler": "#e9ebec",
+    "diff-filler": "#d2d5d8",
     "code-keyword": "#8b2bab",
     "code-string": "#1d6642",
     "code-number": "#8d4614",

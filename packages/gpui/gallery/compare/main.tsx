@@ -1,7 +1,17 @@
 // The GPUI gallery's "components" page, drawn with @lievre/react. ?scheme=lievre|slate&theme=paper|ink
 import { createRoot } from 'react-dom/client';
 import type { CSSProperties, ReactNode } from 'react';
-import { Badge, Button, Checkbox, Heading, Kbd, LievreProvider, Tabs, Text } from '@lievre/react';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Heading,
+  Kbd,
+  LievreProvider,
+  SegmentedControl,
+  Tabs,
+  Text,
+} from '@lievre/react';
 import '@lievre/react-styles/fonts.css';
 import '@lievre/react-styles/lievre.css';
 import slate from '../../../tokens/schemes/slate.json';
@@ -52,7 +62,7 @@ function App() {
       style={{
         boxSizing: 'border-box',
         width: 1200,
-        minHeight: 1000,
+        minHeight: 1040,
         padding: 24,
         display: 'flex',
         flexDirection: 'column',
@@ -143,7 +153,7 @@ function App() {
           </Panel>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, flex: 1 }}>
-          <Panel title="タブ">
+          <Panel title="タブと切り替え">
             <Tabs
               label="見本"
               defaultValue="diff"
@@ -156,6 +166,26 @@ function App() {
             <Text size="small" tone="muted">
               ファイルのタブ（進み・PR 外）は React 版に無い。
             </Text>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
+              <SegmentedControl
+                label="見せ方"
+                defaultValue="split"
+                items={[
+                  { value: 'unified', label: '1列' },
+                  { value: 'split', label: '左右' },
+                ]}
+              />
+              <SegmentedControl
+                label="絞り込み"
+                size="sm"
+                defaultValue="all"
+                items={[
+                  { value: 'all', label: '全部' },
+                  { value: 'unread', label: '未読' },
+                  { value: 'done', label: '済' },
+                ]}
+              />
+            </div>
           </Panel>
           <Panel title="禁則と字詰め">
             <div style={{ display: 'flex', gap: 16 }}>

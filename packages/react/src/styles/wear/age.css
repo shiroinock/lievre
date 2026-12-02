@@ -32,6 +32,7 @@
       --lv-surface: #fcfbfa;
       --lv-surface-raised: #ffffff;
       --lv-surface-sunken: #e9eaef;
+      --lv-diff-filler: #d4d5df;
       --lv-text: #14183a;
       --lv-muted: #4c506b;
       --lv-subtle: #5c617c;
@@ -85,6 +86,7 @@
       --lv-surface: #121635;
       --lv-surface-raised: #1b1f44;
       --lv-surface-sunken: #080a1c;
+      --lv-diff-filler: #060717;
       --lv-text: #eeeefa;
       --lv-muted: #b6b9d6;
       --lv-subtle: #a4a8c9;
@@ -138,6 +140,7 @@
       --lv-surface: #fdfbf7;
       --lv-surface-raised: #ffffff;
       --lv-surface-sunken: #ebeaeb;
+      --lv-diff-filler: #d5d5db;
       --lv-text: #151934;
       --lv-muted: #4e5165;
       --lv-subtle: #5e6277;
@@ -191,6 +194,7 @@
       --lv-surface: #14172f;
       --lv-surface-raised: #1c203e;
       --lv-surface-sunken: #090b18;
+      --lv-diff-filler: #060713;
       --lv-text: #efeef5;
       --lv-muted: #b8bad0;
       --lv-subtle: #a6a9c3;

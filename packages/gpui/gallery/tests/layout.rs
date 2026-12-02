@@ -24,19 +24,22 @@ use gpui::{
     SharedString, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext, Window, div,
     prelude::FluentBuilder, px, size,
 };
+use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
 use lievre_gpui::core::theme::{Mode, Theme};
 use lievre_gpui::tokens::{self, Density, SCHEMES, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GUTTER_TARGET, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
-use lievre_gpui::ui::diff::{self as diff_ui, DiffView, GUTTER, ROW};
+use lievre_gpui::ui::diff::{GUTTER, ROW};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::{self, Kbd};
+use lievre_gpui::ui::segmented::SegmentedControl;
+use lievre_gpui::ui::split::{self, Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
 use lievre_gpui::ui::unified::{self, UnifiedDiff, UnifiedDiffEvent};
-use lievre_gpui::ui::{LievreTheme, mono, sans, sans_palt};
+use lievre_gpui::ui::{LievreTheme, hsla, mono, sans, sans_palt};
 
 /// 測る細かさ。GPUI は四角と下線を装置の画素に丸めるので、4 倍で 0.25px ごとに読む。
 const SCALE: f32 = 4.0;
@@ -71,6 +74,8 @@ impl Render for Stage {
 struct Quad {
     bounds: Bounds<f32>,
     border: f32,
+    /// 地の色（単色の地を塗った四角だけ）。
+    color: Option<gpui::Hsla>,
 }
 
 /// 描いた字の1行（px）：送りの範囲と、下線の上端。
@@ -138,10 +143,18 @@ impl Bench {
                     size: size(q.bounds.size.width.0 / k, q.bounds.size.height.0 / k),
                 };
                 let border = q.border_widths.top.0 / k;
+                let color = q.background.as_solid().filter(|c| c.a > 0.0);
                 // 地と線は別の四角で描かれるので、同じ範囲のものは1つにまとめる。
                 match quads.iter_mut().find(|q| q.bounds == bounds) {
-                    Some(q) => q.border = q.border.max(border),
-                    None => quads.push(Quad { bounds, border }),
+                    Some(q) => {
+                        q.border = q.border.max(border);
+                        q.color = q.color.or(color);
+                    }
+                    None => quads.push(Quad {
+                        bounds,
+                        border,
+                        color,
+                    }),
                 }
             }
             let lines = window
@@ -453,39 +466,139 @@ fn tabs(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
-/// 1列｜左右の切り替え：選んだ側だけ地と線があるので、両方を選んで測る。
-fn layout_switch(bench: &mut Bench, rows: &mut Vec<Row>) {
-    for (label, layout) in [
-        ("1列", diff_ui::Layout::Unified),
-        ("左右", diff_ui::Layout::Split),
+/// SegmentedControl（1列｜左右）：項目は密度の操作の高さ（Sm は 32px）で、左右の余白は同じ、
+/// 字は上下左右の中央。選んだ項目も選んでいない項目も同じ。押すと選び、矢印はフォーカスだけを
+/// 移して、Enter と Space で選ぶ。Tab のとまりは選んだ項目だけ。
+fn segmented_controls(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for (density, size, height, pad) in [
+        (tokens::COMFORTABLE, ButtonSize::Md, 40.0, 16.0),
+        (tokens::COMPACT, ButtonSize::Md, 32.0, 12.0),
+        (tokens::COMFORTABLE, ButtonSize::Sm, 32.0, 12.0),
     ] {
-        let view = bench.cx.new(|_| {
-            let mut v = DiffView::new("a\n", "b\n");
-            v.layout = layout;
-            v
-        });
-        let mut row = measure_label(
-            bench,
-            format!("切り替え 選んだ「{label}」"),
-            label,
-            sans(weight::BOLD),
-            text::MD,
-            // 線のある四角が選んだ側（並びの地には線が無い）。
-            |quads| quads.iter().copied().find(|q| q.border > 0.0),
-            move |_, cx| diff_ui::layout_switch(view.clone(), cx).into_any_element(),
-        );
-        // 並びは 32px（1px の内側の余白で 30px の項目を囲む）。項目の左右は 12px。
-        if row.height != 30.0 {
-            row.problems
-                .push(format!("項目の高さ {}px が 30px でない", row.height));
+        bench.set_theme(density);
+        for (selected, label) in [(0, "1列"), (1, "1列"), (1, "左右")] {
+            let chosen = ["1列", "左右"][selected] == label;
+            let font = sans(if chosen {
+                weight::BOLD
+            } else {
+                weight::REGULAR
+            });
+            let first = label == "1列";
+            let mut row = measure_label(
+                bench,
+                format!(
+                    "切り替え {height}px {}「{label}」",
+                    if chosen { "選んだ" } else { "ほかの" }
+                ),
+                label,
+                font,
+                size.font_size(),
+                // 項目は線のある四角。左から順に並ぶ。
+                move |quads| {
+                    let mut items: Vec<Quad> =
+                        quads.iter().copied().filter(|q| q.border == 1.0).collect();
+                    items.sort_by(|a, b| a.bounds.origin.x.total_cmp(&b.bounds.origin.x));
+                    items.get(usize::from(!first)).copied()
+                },
+                move |_, _| {
+                    SegmentedControl::new("layout", "見せ方", ["1列", "左右"], selected)
+                        .size(size)
+                        .into_any_element()
+                },
+            );
+            if row.height != height {
+                row.problems
+                    .push(format!("項目の高さ {}px が {height}px でない", row.height));
+            }
+            if (row.l - pad).abs() > TOL_X {
+                row.problems
+                    .push(format!("左の余白 {:.2}px が {pad}px でない", row.l));
+            }
+            center_rules(&mut row, true, true);
+            rows.push(row);
         }
-        if (row.l - 12.0).abs() > TOL_X {
-            row.problems
-                .push(format!("左の余白 {:.2}px が 12px でない", row.l));
-        }
-        center_rules(&mut row, true, true);
-        rows.push(row);
     }
+    bench.set_theme(tokens::COMFORTABLE);
+
+    // 操作
+    let selected = Rc::new(Cell::new(0usize));
+    let draw = {
+        let selected = selected.clone();
+        move |_: &mut Window, _: &mut App| {
+            let set = selected.clone();
+            SegmentedControl::new("layout-keys", "見せ方", ["1列", "左右"], selected.get())
+                .on_select(move |i, _, _| set.set(i))
+                .into_any_element()
+        }
+    };
+    let mut problems = Vec::new();
+    let shot = bench.shoot(draw.clone());
+    let mut items: Vec<Quad> = shot
+        .quads
+        .iter()
+        .copied()
+        .filter(|q| q.border == 1.0)
+        .collect();
+    items.sort_by(|a, b| a.bounds.origin.x.total_cmp(&b.bounds.origin.x));
+    assert_eq!(items.len(), 2, "切り替えの項目（{items:?}）");
+    let center = |q: &Quad| {
+        gpui::point(
+            px(q.bounds.origin.x + q.bounds.size.width / 2.0),
+            px(q.bounds.origin.y + q.bounds.size.height / 2.0),
+        )
+    };
+    let none = gpui::Modifiers::default();
+    bench.cx.simulate_click(center(&items[1]), none);
+    if selected.get() != 1 {
+        problems.push("「左右」を押しても選ばれない".to_string());
+    }
+    // 押したフォーカスから ← で「1列」へ：移すだけでは選ばない。
+    let key = |bench: &mut Bench, key: &'static str| {
+        bench.shoot(draw.clone());
+        bench.cx.simulate_keystrokes(key);
+        // Enter と Space は、離したときに押したことになる。
+        bench.cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+        bench.cx.run_until_parked();
+    };
+    key(bench, "left");
+    if selected.get() != 1 {
+        problems.push("矢印を押しただけで選びが替わった".to_string());
+    }
+    key(bench, "enter");
+    if selected.get() != 0 {
+        problems.push("← のあと Enter で「1列」が選ばれない".to_string());
+    }
+    key(bench, "down");
+    key(bench, "space");
+    if selected.get() != 1 {
+        problems.push("↓ のあと Space で「左右」が選ばれない".to_string());
+    }
+    // Tab のとまりは選んだ項目だけ：並びの外からの Tab で、選んだ項目に入る。
+    bench.shoot(draw.clone());
+    bench.cx.update(|window, cx| window.blur(cx));
+    bench.shoot(draw.clone());
+    bench.cx.update(|window, cx| window.focus_next(cx));
+    key(bench, "enter");
+    if selected.get() != 1 {
+        problems.push("Tab のとまりが選んだ項目でない".to_string());
+    }
+    // 選んだ項目をもう一度押しても、選んだままになる。
+    bench.shoot(draw.clone());
+    bench.cx.simulate_click(center(&items[1]), none);
+    if selected.get() != 1 {
+        problems.push("選んだ項目を押すと外れる".to_string());
+    }
+    rows.push(Row {
+        name: "切り替え 押す・キーで選ぶ".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
 }
 
 /// 差分の溝（DESIGN.md「余白と配置」5）：hunk の1行目にチェックと「+」を横に並べる。チェックの
@@ -495,17 +608,44 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
     let head = base
         .replace("行 12\n", "行 12 を直した\n")
         .replace("行 25\n", "");
-    let view = bench.cx.new(|_| {
-        let mut v = DiffView::new(&base, &head);
+    let diff = lievre_gpui::core::diff::diff(&base, &head, 3);
+    for side_by_side in [false, true] {
+        let what = if side_by_side { "左右" } else { "1列" };
         // 見た hunk（地を塗ったチェック）と、見ていない hunk の両方を測る。
-        v.viewed[1] = true;
-        v
-    });
-    let bands: Vec<_> = bench.cx.update(|_, cx| {
-        (0..view.read(cx).diff.hunks.len())
-            .map(|h| view.read(cx).band(h))
-            .collect()
-    });
+        let (view, bands) = bench.cx.update(|_, cx| {
+            if side_by_side {
+                let view = cx.new(|cx| {
+                    let mut v = SplitDiff::new(diff.clone(), cx);
+                    v.show_hunks(true, cx);
+                    v.set_viewed(vec![false, true], cx);
+                    v
+                });
+                let bands: Vec<_> = (0..diff.hunks.len())
+                    .map(|h| view.read(cx).band(h))
+                    .collect();
+                (gpui::AnyView::from(view), bands)
+            } else {
+                let view = cx.new(|cx| {
+                    let mut v = UnifiedDiff::new(diff.clone(), cx);
+                    v.show_hunks(true, cx);
+                    v.set_viewed(vec![false, true], cx);
+                    v
+                });
+                let bands: Vec<_> = diff.hunks.iter().map(|h| h.rows.clone()).collect();
+                (gpui::AnyView::from(view), bands)
+            }
+        });
+        diff_gutter_of(bench, rows, what, view, &bands);
+    }
+}
+
+fn diff_gutter_of(
+    bench: &mut Bench,
+    rows: &mut Vec<Row>,
+    what: &str,
+    view: gpui::AnyView,
+    bands: &[std::ops::Range<usize>],
+) {
     let shot = bench.shoot({
         let view = view.clone();
         move |_, _| {
@@ -534,7 +674,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             .unwrap_or_else(|| panic!("hunk {h} のチェックが1行目に無い（{checks:?}）"));
         let b = check.bounds;
         let mut row = Row {
-            name: format!("差分の溝 hunk {h} のチェック"),
+            name: format!("差分の溝 {what} hunk {h} のチェック"),
             height: b.size.height,
             l: b.origin.x - gutter_left,
             r: gutter_left + GUTTER_TARGET - (b.origin.x + b.size.width),
@@ -559,7 +699,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
             .copied()
             .unwrap_or_else(|| panic!("hunk {h} の「+」がチェックの右に無い（{:?}）", shot.lines));
         let mut row = Row {
-            name: format!("差分の溝 hunk {h} の「+」（左右だけ）"),
+            name: format!("差分の溝 {what} hunk {h} の「+」（左右だけ）"),
             height: ROW,
             l: plus.left - cell_left,
             r: gutter_left + GUTTER - plus.right,
@@ -576,15 +716,22 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
 /// 輪郭の 24px 四方）は横に並び、自分の hunk の中に収まって、互いに重ならない。流したときも、
 /// hunk の中で画面の上端に貼りつき、hunk の下端で押し上がる。
 fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
-    for (what, layout) in [
-        ("UnifiedDiff", None),
-        ("試作の1列", Some(diff_ui::Layout::Unified)),
-        ("試作の左右", Some(diff_ui::Layout::Split)),
-    ] {
+    for (what, side_by_side) in [("UnifiedDiff", false), ("SplitDiff", true)] {
         let diff = samples::short_hunks();
-        // 流せる行の数（左右は消した行と足した行が並ぶので、1列より少ない）。
-        let (view, scroll, bands, count) = bench.cx.update(|_, cx| match layout {
-            None => {
+        // 流せる行の数（左右は消した行と足した行が並ぶので、1列より少ないことがある）。
+        let (view, scroll, bands, count) = bench.cx.update(|_, cx| {
+            if side_by_side {
+                let view = cx.new(|cx| {
+                    let mut v = SplitDiff::new(diff.clone(), cx);
+                    v.show_hunks(true, cx);
+                    v
+                });
+                let v = view.read(cx);
+                let scroll = v.scroll.clone();
+                let bands: Vec<_> = (0..v.diff().hunks.len()).map(|h| v.band(h)).collect();
+                let count = v.row_count();
+                (gpui::AnyView::from(view), scroll, bands, count)
+            } else {
                 let view = cx.new(|cx| {
                     let mut v = UnifiedDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
@@ -593,21 +740,6 @@ fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
                 let scroll = view.read(cx).scroll.clone();
                 let bands: Vec<_> = diff.hunks.iter().map(|h| h.rows.clone()).collect();
                 (gpui::AnyView::from(view), scroll, bands, diff.rows.len())
-            }
-            Some(layout) => {
-                let view = cx.new(|_| {
-                    let mut v = DiffView::from_diff(diff.clone());
-                    v.layout = layout;
-                    v
-                });
-                let v = view.read(cx);
-                let scroll = v.scroll.clone();
-                let bands: Vec<_> = (0..v.diff.hunks.len()).map(|h| v.band(h)).collect();
-                let count = match layout {
-                    diff_ui::Layout::Unified => diff.rows.len(),
-                    diff_ui::Layout::Split => lievre_gpui::core::diff::split(&diff).0.len(),
-                };
-                (gpui::AnyView::from(view), scroll, bands, count)
             }
         });
         let draw = |height: f32| {
@@ -1385,6 +1517,410 @@ fn unified_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// SplitDiff：1行に左（base）と右（head）の欄が半分ずつ並び、どちらも行番号は欄の右から 12px
+/// 手前で右に寄せ、コードは印の欄のすぐ右から。片側に無い行は、番号も字も無い空の欄
+/// （`diff-filler`）。溝は左の欄の左に1本。押すとその欄と行を知らせ、選んで写すと、その欄の
+/// ファイルの行だけになる（空の欄は飛ばす）。
+fn split_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
+    // 描く行：0 = 直した行（消した | 足した）、1 = 左は空 | 足した 2 行目、2 = 左は空 | 足した
+    // タブの行、3 = 文脈、4 = 消した | 空、5 = 文脈。
+    let base = "const a = 1;\n// 日本語の注釈\ngone();\nend;\n";
+    let head = "const a = 2;\nadded();\n\tmore();\n// 日本語の注釈\nend;\n";
+    let diff = lievre_gpui::core::diff::diff(base, head, 3);
+    let filler = hsla(SCHEMES[0].paper.diff_filler);
+    for hunks in [false, true] {
+        let what = if hunks { "溝あり" } else { "溝なし" };
+        let view = bench.cx.new(|cx| {
+            let mut v = SplitDiff::new(diff.clone(), cx);
+            v.show_hunks(hunks, cx);
+            v
+        });
+        let draw = {
+            let view = view.clone();
+            move |_: &mut Window, _: &mut App| {
+                div()
+                    .w(px(721.0))
+                    .h(px(240.0))
+                    .child(view.clone())
+                    .into_any_element()
+            }
+        };
+        let shot = bench.shoot(draw.clone());
+        let frame = largest(&shot.quads).expect("SplitDiff の枠");
+        let list = inner(&frame);
+        let x = |side| list.origin.x + split::column_left(list.size.width, hunks, side);
+        let width = (list.size.width - if hunks { GUTTER } else { 0.0 } - split::DIVIDER) / 2.0;
+        let number = unified::number_width(3);
+        let code_x = |side| x(side) + split::code_left(3);
+        let font = mono(weight::REGULAR);
+        let (descent, _) = bench.shape("日本語", &font, text::MONO_MIN);
+        let count = bench.cx.update(|_, cx| view.read(cx).row_count());
+        assert_eq!(count, 6, "左右の行の数");
+        for (i, label, numbers) in [
+            (0, "直した行", [true, true]),
+            (1, "足した行と空の欄", [false, true]),
+            (3, "文脈の行", [true, true]),
+            (4, "消した行と空の欄", [true, false]),
+        ] {
+            let top = list.origin.y + i as f32 * ROW;
+            let in_row: Vec<Line> = shot
+                .lines
+                .iter()
+                .copied()
+                .filter(|l| l.underline > top && l.underline < top + ROW)
+                .collect();
+            for (side, present) in Side::BOTH.into_iter().zip(numbers) {
+                let name = match side {
+                    Side::Left => "左",
+                    Side::Right => "右",
+                };
+                let in_cell: Vec<Line> = in_row
+                    .iter()
+                    .copied()
+                    .filter(|l| l.left >= x(side) - 0.5 && l.left < x(side) + width)
+                    .collect();
+                let mut problems = Vec::new();
+                let empty_ground = shot.quads.iter().any(|q| {
+                    (q.bounds.origin.x - x(side)).abs() <= 1.0
+                        && q.bounds.origin.y == top
+                        && (q.bounds.size.width - width).abs() <= 1.0
+                        && q.bounds.size.height == ROW
+                        && q.color == Some(filler)
+                });
+                if empty_ground == present {
+                    problems.push(format!(
+                        "空の欄の地が{}",
+                        if present { "ある" } else { "無い" }
+                    ));
+                }
+                if !present {
+                    if !in_cell.is_empty() {
+                        problems.push(format!("空の欄に字がある（{in_cell:?}）"));
+                    }
+                    rows.push(Row {
+                        name: format!("SplitDiff {what} {label} {name}"),
+                        height: ROW,
+                        l: 0.0,
+                        r: 0.0,
+                        t: 0.0,
+                        b: 0.0,
+                        problems,
+                    });
+                    continue;
+                }
+                let right = x(side) + code_view::NUMBER_GAP + number;
+                match in_cell
+                    .iter()
+                    .copied()
+                    .filter(|l| l.right <= right + 1.0)
+                    .max_by(|a, b| a.right.total_cmp(&b.right))
+                {
+                    Some(n) => {
+                        let gap = right - n.right;
+                        if !(-TOL_X..=1.0).contains(&(gap - code_view::NUMBER_GAP)) {
+                            problems.push(format!("行番号の右の余白 {gap:.2}px が 12px でない"));
+                        }
+                    }
+                    None => problems.push(format!("行番号が無い（{in_cell:?}）")),
+                }
+                let code = in_cell
+                    .iter()
+                    .copied()
+                    .filter(|l| l.left >= code_x(side) - 1.0)
+                    .min_by(|a, b| a.left.total_cmp(&b.left))
+                    .unwrap_or_else(|| panic!("{label} {name} のコード（{in_cell:?}）"));
+                // 欄の幅は半端な px になるので、左の端は 1px まで寄る。
+                if (code.left - code_x(side)).abs() > 1.0 {
+                    problems.push(format!(
+                        "コードの左端が印の欄の右端から {:.2}px ずれている",
+                        code.left - code_x(side)
+                    ));
+                }
+                let (t, b) = face(&code, descent, text::MONO_MIN);
+                let mut row = Row {
+                    name: format!("SplitDiff {what} {label} {name}"),
+                    height: ROW,
+                    l: 0.0,
+                    r: 0.0,
+                    t: t - top,
+                    b: top + ROW - b,
+                    problems,
+                };
+                center_rules(&mut row, false, i == 3);
+                rows.push(row);
+            }
+        }
+
+        // 操作
+        let events: Rc<RefCell<Vec<SplitDiffEvent>>> = Rc::default();
+        bench.cx.update(|_, cx| {
+            let events = events.clone();
+            cx.subscribe(&view, move |_, event, _| {
+                events.borrow_mut().push(event.clone())
+            })
+            .detach();
+            code_view::init(cx);
+        });
+        let cell = code_view::CELL;
+        let at = |side, row: usize, cells: usize| {
+            gpui::point(
+                px(code_x(side) + cells as f32 * cell + 1.0),
+                px(list.origin.y + (row as f32 + 0.5) * ROW),
+            )
+        };
+        let none = gpui::Modifiers::default();
+        let copy = if cfg!(target_os = "macos") {
+            "cmd-c"
+        } else {
+            "ctrl-c"
+        };
+        let all = if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        };
+        let mut problems = Vec::new();
+        // 引いて写す：(始め, 通る所, 写るはずの字)。行は描く行。
+        for (name, path, expected) in [
+            (
+                "右の欄を下へ",
+                vec![(Side::Right, 0, 10), (Side::Right, 2, 6)],
+                "2;\nadded();\n\tmo",
+            ),
+            (
+                "左の欄を空の欄をまたいで",
+                vec![(Side::Left, 0, 6), (Side::Left, 1, 0), (Side::Left, 3, 2)],
+                "a = 1;\n//",
+            ),
+            (
+                "左の欄を引いて空の欄で止める",
+                vec![(Side::Left, 0, 6), (Side::Left, 2, 3)],
+                "a = 1;",
+            ),
+            (
+                "左の欄から右の欄へはみ出す",
+                vec![(Side::Left, 0, 6), (Side::Right, 0, 2)],
+                "a = 1;",
+            ),
+            (
+                "右の欄を左の欄へはみ出して上へ",
+                vec![(Side::Right, 1, 5), (Side::Left, 0, 3)],
+                "const a = 2;\nadded",
+            ),
+            (
+                "空の欄から引き始める",
+                vec![(Side::Left, 2, 0), (Side::Left, 3, 2)],
+                "\n//",
+            ),
+        ] {
+            bench.shoot(draw.clone());
+            bench.cx.update(|_, cx| {
+                view.update(cx, |v, cx| v.select(None, cx));
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+            });
+            bench.shoot(draw.clone());
+            let (side, row, cells) = path[0];
+            bench
+                .cx
+                .simulate_mouse_down(at(side, row, cells), gpui::MouseButton::Left, none);
+            for &(side, row, cells) in &path[1..] {
+                bench.shoot(draw.clone());
+                bench.cx.simulate_mouse_move(
+                    // 左の欄から右の欄へはみ出すときは、右の欄の中を指す。
+                    at(side, row, cells),
+                    gpui::MouseButton::Left,
+                    none,
+                );
+            }
+            let &(side, row, cells) = path.last().unwrap();
+            bench
+                .cx
+                .simulate_mouse_up(at(side, row, cells), gpui::MouseButton::Left, none);
+            bench.shoot(draw.clone());
+            bench.cx.simulate_keystrokes(copy);
+            let copied = bench
+                .cx
+                .update(|_, cx| cx.read_from_clipboard())
+                .and_then(|item| item.text());
+            if copied.as_deref() != Some(expected) {
+                problems.push(format!(
+                    "{name}：写した字が {copied:?}（{expected:?} のはず）"
+                ));
+            }
+        }
+        // 押した知らせ：欄と、差分の行と、両方の行番号。タブはもとのバイトで返す。
+        events.borrow_mut().clear();
+        let tab_row = diff.row_of_new(3).unwrap();
+        let context = diff.row_of_new(4).unwrap();
+        for (point, want) in [
+            (
+                at(Side::Right, 2, 4),
+                Some((Side::Right, Position::new(tab_row, 1), None, Some(3))),
+            ),
+            (
+                at(Side::Left, 3, 0),
+                Some((Side::Left, Position::new(context, 0), Some(2), Some(4))),
+            ),
+            // 空の欄を押しても知らせない。
+            (at(Side::Left, 1, 0), None),
+        ] {
+            bench.shoot(draw.clone());
+            bench
+                .cx
+                .simulate_mouse_down(point, gpui::MouseButton::Left, none);
+            bench
+                .cx
+                .simulate_mouse_up(point, gpui::MouseButton::Left, none);
+            let got = events.borrow_mut().pop().and_then(|e| match e {
+                SplitDiffEvent::Pressed {
+                    side,
+                    position,
+                    old,
+                    new,
+                    ..
+                } => Some((side, position, old, new)),
+                SplitDiffEvent::Viewed { .. } => None,
+            });
+            if got != want {
+                problems.push(format!("押した知らせが {got:?}（{want:?} のはず）"));
+            }
+        }
+        // 全部を選ぶ：押した欄（左）のファイルの全部。
+        bench.shoot(draw.clone());
+        bench
+            .cx
+            .simulate_click(at(Side::Left, 0, 0), gpui::Modifiers::default());
+        bench.shoot(draw.clone());
+        bench.cx.simulate_keystrokes(all);
+        bench.cx.simulate_keystrokes(copy);
+        let copied = bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard())
+            .and_then(|item| item.text());
+        if copied.as_deref() != Some(base.trim_end()) {
+            problems.push(format!(
+                "全部を選んで写した字が {copied:?}（base の全文のはず）"
+            ));
+        }
+        // 送る：差分の行の番号で、その行を描く行が一番上に。
+        if hunks {
+            let check = shot
+                .quads
+                .iter()
+                .copied()
+                .find(|q| q.bounds.size == size(16.0, 16.0))
+                .expect("hunk のチェックの箱");
+            let b = check.bounds;
+            if b.origin.x + b.size.width > x(Side::Left) {
+                problems.push(format!("チェック {b:?} が左の欄の左に無い"));
+            }
+            bench.shoot(draw.clone());
+            events.borrow_mut().clear();
+            let selection = bench.cx.update(|_, cx| view.read(cx).selection());
+            bench.cx.simulate_click(
+                gpui::point(px(b.origin.x + 8.0), px(b.origin.y + 8.0)),
+                gpui::Modifiers::default(),
+            );
+            let got = events.borrow().clone();
+            if got
+                != [SplitDiffEvent::Viewed {
+                    hunk: 0,
+                    viewed: true,
+                }]
+            {
+                problems.push(format!(
+                    "チェックを押して出たイベントが {got:?}（Viewed だけのはず）"
+                ));
+            }
+            let (after, viewed) = bench.cx.update(|_, cx| {
+                let v = view.read(cx);
+                (v.selection(), v.viewed().to_vec())
+            });
+            if after != selection || viewed != [true] {
+                problems.push(format!(
+                    "チェックを押したあと：選択 {after:?}・見た印 {viewed:?}"
+                ));
+            }
+        }
+        rows.push(Row {
+            name: format!("SplitDiff {what} 押して選んで写す"),
+            height: 0.0,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+    }
+}
+
+/// 長い差分を左右で流す：溝の箱の上でも流れ、差分の行へ送ると、その行を描く行が一番上に来る。
+/// 見た印は、1列で付けたものを渡すと同じになる。
+fn split_scroll(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let (_, _, diff) = samples::long_diff();
+    let target = diff.row_of_old(307 * 3 + 2).unwrap();
+    let hunks = diff.hunks.len();
+    let (unified, view) = bench.cx.update(|_, cx| {
+        let unified = cx.new(|cx| {
+            let mut v = UnifiedDiff::new(diff.clone(), cx);
+            v.set_viewed(vec![false, true], cx);
+            v
+        });
+        let viewed = unified.read(cx).viewed().to_vec();
+        let view = cx.new(|cx| {
+            let mut v = SplitDiff::new(diff.clone(), cx);
+            v.show_hunks(true, cx);
+            v.set_viewed(viewed, cx);
+            v
+        });
+        (unified, view)
+    });
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(720.0))
+                .h(px(240.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let mut problems = Vec::new();
+    bench.cx.update(|_, cx| {
+        let (a, b) = (unified.read(cx).viewed(), view.read(cx).viewed());
+        if a != b || a.len() != hunks {
+            problems.push("見た印が1列と左右で違う".to_string());
+        }
+        view.update(cx, |v, cx| v.scroll_to_line(target, cx));
+    });
+    bench.shoot(draw.clone());
+    bench.shoot(draw.clone());
+    let (offset, at) = bench.cx.update(|_, cx| {
+        let v = view.read(cx);
+        let at = v
+            .rows()
+            .iter()
+            .position(|r| r.left == Some(target))
+            .unwrap();
+        (f32::from(v.scroll.0.borrow().base_handle.offset().y), at)
+    });
+    if offset != -(at as f32 * ROW) || at >= target {
+        problems.push(format!(
+            "差分の {target} 行へ送ると {offset}px（描く行 {at} は {}px）",
+            -(at as f32 * ROW)
+        ));
+    }
+    rows.push(Row {
+        name: "SplitDiff 行へ送る・見た印を渡す".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
+}
+
 /// 多いタブ：並びの幅に入らないタブは横に流れ、選んだタブ（の下の線）は並びの幅の中に見える。
 fn tabs_overflow(bench: &mut Bench, rows: &mut Vec<Row>) {
     const WIDTH: f32 = 320.0;
@@ -1864,7 +2400,7 @@ fn main() -> ExitCode {
     file_list_items(&mut bench, &mut rows);
     file_list_scroll(&mut bench, &mut rows);
     file_list_zero_height(&mut bench, &mut rows);
-    layout_switch(&mut bench, &mut rows);
+    segmented_controls(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
     gutter_short_hunks(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
@@ -1873,6 +2409,8 @@ fn main() -> ExitCode {
     code_view(&mut bench, &mut rows);
     unified_diff(&mut bench, &mut rows);
     unified_scroll_over_gutter(&mut bench, &mut rows);
+    split_diff(&mut bench, &mut rows);
+    split_scroll(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
     println!("| 部品 | 高さ | l | r | t | b | dx | dy | |\n|---|--:|--:|--:|--:|--:|--:|--:|---|");

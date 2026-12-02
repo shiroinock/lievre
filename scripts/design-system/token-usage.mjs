@@ -56,6 +56,8 @@ export const USAGE = {
     '差分の足した行の、変わった語の地（lv-success-soft より濃い）。lv-text と code-* が上で 4.5:1 を超える。',
   'diff-del-emphasis':
     '差分の消した行の、変わった語の地（lv-danger-soft より濃い）。lv-text と code-* が上で 4.5:1 を超える。',
+  'diff-filler':
+    '左右の差分の、片側に無い行の空の欄の地。字は載せない。文脈の行（lv-surface-raised）と足した行・消した行の地から明るさで見分けられる。',
   'font-sans':
     '見出し・本文・ラベルの書体（Lievre Sans：IBM Plex Sans JP を行の中央に置き直したもの）。',
   'font-mono':

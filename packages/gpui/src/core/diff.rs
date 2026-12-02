@@ -227,12 +227,56 @@ pub fn diff(base: &str, head: &str, context: usize) -> FileDiff {
     FileDiff::from_rows(rows, context)
 }
 
-/// One side of a split row. `None` is a filler: no line on this side.
+/// A column of the side-by-side view: base on the left, head on the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Side {
+    /// Base: the context and deleted rows.
+    Left,
+    /// Head: the context and added rows.
+    Right,
+}
+
+impl Side {
+    pub const BOTH: [Side; 2] = [Side::Left, Side::Right];
+
+    /// Whether a row of `kind` is a line of this side's file.
+    pub fn has(self, kind: Kind) -> bool {
+        match self {
+            Side::Left => kind != Kind::Add,
+            Side::Right => kind != Kind::Del,
+        }
+    }
+}
+
+/// One row of the side-by-side view: the row of the diff each column shows. `None` is a filler:
+/// no line on this side.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SplitRow {
     pub left: Option<usize>,
     pub right: Option<usize>,
     pub hunk: Option<usize>,
+}
+
+impl SplitRow {
+    /// The diff's row in the column of `side`.
+    pub fn row(&self, side: Side) -> Option<usize> {
+        match side {
+            Side::Left => self.left,
+            Side::Right => self.right,
+        }
+    }
+}
+
+/// For each row of the diff, the split row that shows it (`rows` as [`split`] returns them, for a
+/// diff of `count` rows).
+pub fn split_positions(rows: &[SplitRow], count: usize) -> Vec<usize> {
+    let mut out = vec![0; count];
+    for (i, row) in rows.iter().enumerate() {
+        for d in Side::BOTH.into_iter().filter_map(|side| row.row(side)) {
+            out[d] = i;
+        }
+    }
+    out
 }
 
 /// Left base, right head. Context rows sit side by side; inside a run of changes the deleted
@@ -462,6 +506,30 @@ mod tests {
         );
         let filler = rows.iter().position(|r| r.left.is_none()).unwrap();
         assert!(bands[1].contains(&filler));
+    }
+
+    #[test]
+    fn each_side_of_the_split_is_its_file_in_order() {
+        let d = diff(BASE, HEAD, 3);
+        let (rows, _) = split(&d);
+        for (side, file) in [(Side::Left, BASE), (Side::Right, HEAD)] {
+            let lines: Vec<&str> = rows
+                .iter()
+                .filter_map(|r| r.row(side))
+                .map(|i| {
+                    assert!(side.has(d.rows[i].kind));
+                    d.rows[i].text.as_str()
+                })
+                .collect();
+            assert_eq!(lines, file.lines().collect::<Vec<_>>());
+        }
+        let at = split_positions(&rows, d.rows.len());
+        for (i, &s) in at.iter().enumerate() {
+            assert!(
+                rows[s].left == Some(i) || rows[s].right == Some(i),
+                "row {i}"
+            );
+        }
     }
 
     #[test]

@@ -67,6 +67,12 @@ impl Selection {
 
     /// The selected text, lines joined with `\n`.
     pub fn text<S: AsRef<str>>(&self, lines: &[S]) -> String {
+        self.text_where(lines, |_| true)
+    }
+
+    /// The selected text of only the lines `keep` allows (one side of a side-by-side diff), joined
+    /// with `\n`; the others are passed over as if they were not there.
+    pub fn text_where<S: AsRef<str>>(&self, lines: &[S], keep: impl Fn(usize) -> bool) -> String {
         let (start, end) = self.ordered();
         let mut out = String::new();
         let Some(last) = lines.len().checked_sub(1) else {
@@ -74,13 +80,14 @@ impl Selection {
         };
         // A selection past the last line ends at the end of the last line.
         let end_line = end.line.min(last);
-        for line in start.line..=end_line {
+        let mut first = true;
+        for line in (start.line..=end_line).filter(|&line| keep(line)) {
+            if !std::mem::take(&mut first) {
+                out.push('\n');
+            }
             let text = lines[line].as_ref();
             if let Some(range) = self.range_in(line, text.len()) {
                 out.push_str(&text[clamp(text, range.start)..clamp(text, range.end)]);
-            }
-            if line < end_line {
-                out.push('\n');
             }
         }
         out
@@ -259,6 +266,16 @@ mod tests {
     fn a_selection_past_the_end_stops_at_the_last_line() {
         assert_eq!(sel((0, 0), (5, 0)).text::<&str>(&[]), "");
         assert_eq!(sel((0, 1), (9, 0)).text(&["ab", "cd"]), "b\ncd");
+    }
+
+    #[test]
+    fn the_text_of_some_lines_passes_over_the_others() {
+        let lines = ["ab", "XX", "cd", "YY"];
+        let kept = |line: usize| line.is_multiple_of(2);
+        assert_eq!(sel((0, 1), (2, 1)).text_where(&lines, kept), "b\nc");
+        // The last line of the selection is one that is passed over: no break after the one before.
+        assert_eq!(sel((0, 0), (3, 1)).text_where(&lines, kept), "ab\ncd");
+        assert_eq!(sel((2, 0), (0, 2)).text_where(&lines, kept), "\n");
     }
 
     #[test]

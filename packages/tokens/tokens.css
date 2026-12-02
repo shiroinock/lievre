@@ -60,6 +60,11 @@
     --lv-diff-add-emphasis: #b9e4d6;
     --lv-diff-del-emphasis: #f6c8c1;
 
+    /* The filler of a side-by-side diff: the ground of the empty cell beside a line the other side
+       alone has. It carries no text, and stands apart in lightness from the context row
+       (surface-raised) and from added and deleted rows. */
+    --lv-diff-filler: #d2d5e3;
+
     /* Type */
     /* Lievre Sans and Lievre Term JP come from @lievre/fonts (@lievre/react/fonts.css): Plex Sans JP
        with its em box in the middle of the line box, and a monospace face whose Latin is half as
@@ -164,6 +169,7 @@
 
     --lv-diff-add-emphasis: #1d5446;
     --lv-diff-del-emphasis: #6a302a;
+    --lv-diff-filler: #05061a;
   }
 
   /* Density changes control height and padding, never the size of reading text. */
