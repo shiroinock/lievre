@@ -77,9 +77,21 @@ fn background(p: &Palette, tone: Tone) -> Color {
     }
 }
 
-/// 制御文字(改行・タブなど)と行の区切りを空白とみなし、前後の空白を落として、続く空白を1つにする。
+/// 向きや幅を変える見えない文字(ゼロ幅・bidi の制御)。外から来た文字列で表示の並びを偽らせない。
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}' | '\u{FEFF}'
+    )
+}
+
+/// 見えない文字を除き、制御文字と空白を区切りとして、前後を落として続く空白を1つにする。
 fn one_line(text: &str) -> String {
-    text.split(|c: char| c.is_whitespace() || c.is_control())
+    text.chars()
+        .filter(|c| !invisible(*c))
+        .collect::<String>()
+        .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -103,17 +115,22 @@ impl RenderOnce for Banner {
             .overflow_hidden()
             .bg(hsla(bg))
             .role(gpui::Role::Status)
-            .aria_label(if self.text.is_empty() {
-                self.label.clone()
-            } else {
-                format!("{} {}", self.label, self.text).into()
-            })
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(Badge::new(self.label.clone())),
+            .aria_label(
+                [self.label.as_ref(), self.text.as_ref()]
+                    .iter()
+                    .filter(|part| !part.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" "),
             )
+            .when(!self.label.is_empty(), |el| {
+                el.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(Badge::new(self.label.clone())),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -165,6 +182,13 @@ mod tests {
         let banner = Banner::new("b", "PR\n外").text("\n ");
         assert!(banner.text.is_empty());
         assert_eq!(banner.label.as_ref(), "PR 外");
+    }
+
+    #[test]
+    fn drops_invisible_direction_marks() {
+        let banner = Banner::new("b", "").text("a\u{202E}b\u{200B}c");
+        assert_eq!(banner.text.as_ref(), "abc");
+        assert!(banner.label.is_empty());
     }
 
     #[test]
