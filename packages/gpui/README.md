@@ -10,16 +10,16 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 
 このフォルダが Cargo のワークスペースで、crate が2つあります。
 
-| 場所                   | 内容                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 45 個と案の 1 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き                                                                                                                                                                                             |
-| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）                                                                                                                                 |
-| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff`、字間を付けた字の `Tracked` と、試作の差分（左右・hunk の溝・1列｜左右の切り替え）） |
-| `proposed/tokens.json` | tokens.json に足す案（左右の差分の空の行の地）                                                                                                                                                                                                                                                                                                                                    |
-| `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                                                                                                                                                                                                                           |
-| `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                                                                                                                                                                                                                      |
-| `gallery/compare/`     | React 版の同じ部品のページ（`@lievre/react` をソースから描く）と、その画面を撮る `shot.mjs`                                                                                                                                                                                                                                                                                       |
-| `gallery/scripts/`     | GPUI と React の画面を左右に並べて `docs/gpui-foundation/` に書く `compose.py`                                                                                                                                                                                                                                                                                                    |
+| 場所                   | 内容                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 46 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き                                                                                                                                                                                                                                 |
+| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）                                                                                                                                                          |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、字間を付けた字の `Tracked`） |
+| `proposed/tokens.json` | tokens.json に足す案（いまは無い）                                                                                                                                                                                                                                                                                                                                                                         |
+| `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                                                                                                                                                                                                                                                    |
+| `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                                                                                                                                                                                                                                               |
+| `gallery/compare/`     | React 版の同じ部品のページ（`@lievre/react` をソースから描く）と、その画面を撮る `shot.mjs`                                                                                                                                                                                                                                                                                                                |
+| `gallery/scripts/`     | GPUI と React の画面を左右に並べて `docs/gpui-foundation/` に書く `compose.py`                                                                                                                                                                                                                                                                                                                             |
 
 見本の窓と測りの道具は、部品を見て確かめるためのもので、crate の利用者には要りません。部品の crate に混ぜず、`gallery/` の別の crate にしました。
 
@@ -104,7 +104,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
 - `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
-- `--page components|diff|code|unified`：見本のページ。`code` は CodeView で、9000 行の `.ts` を描く。`unified` は左の帯のファイルの行と UnifiedDiff で、その `.ts` の 9120 行の差分を色分けして描く。
+- `--page components|diff|code|unified|split`：見本のページ。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
 
@@ -116,4 +116,24 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 lievre-gpui = { path = "…", features = ["lang-typescript", "lang-ruby"] }   # lang-javascript もある
 ```
 
-CodeView か UnifiedDiff を使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる。UnifiedDiff も同じ割り当てを使う）。
+CodeView・UnifiedDiff・SplitDiff のどれかを使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる。差分の2つも同じ割り当てを使う）。
+
+## 差分と切り替え
+
+差分は呼び出し側が取り、`core::diff::FileDiff`（行と hunk）にして渡します。1列（`UnifiedDiff`）と左右（`SplitDiff`）は同じ `FileDiff` を描き、見た印（`viewed`・`set_viewed`）の形も同じなので、切り替えるときに引き継げます。切り替えの口は `SegmentedControl` で、選ぶのは呼び出し側です。
+
+```rust
+use lievre_gpui::ui::segmented::SegmentedControl;
+use lievre_gpui::ui::split::SplitDiff;
+
+let marks = unified.read(cx).viewed().to_vec();
+let split = cx.new(|cx| {
+    let mut view = SplitDiff::new(diff, cx);
+    view.show_hunks(true, cx); // hunk の溝（見た印と +）。既定は出さない
+    view.set_viewed(marks, cx);
+    view
+});
+
+SegmentedControl::new("layout", "見せ方", ["1列", "左右"], selected)
+    .on_select(move |index, window, cx| { /* 選んだ見せ方に替える */ });
+```

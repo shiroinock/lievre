@@ -15,7 +15,7 @@ const server = await createServer({ configFile: join(here, 'vite.config.mjs'), l
 await server.listen();
 const browser = await chromium.launch({ executablePath: process.env.LIEVRE_CHROMIUM || undefined });
 const page = await browser.newPage({
-  viewport: { width: 1200, height: 1000 },
+  viewport: { width: 1200, height: 1040 },
   deviceScaleFactor: 2,
 });
 try {

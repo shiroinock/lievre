@@ -334,7 +334,12 @@ pub(crate) fn highlights(
 
 /// The source position under the pointer, in a line drawn with `layout`. Left of the text (the
 /// gutter) is column 0; right of it is the end of the line.
-fn position_in(layout: &TextLayout, tabs: &Tabs, line: usize, point: Point<Pixels>) -> Position {
+pub(crate) fn position_in(
+    layout: &TextLayout,
+    tabs: &Tabs,
+    line: usize,
+    point: Point<Pixels>,
+) -> Position {
     let shown = layout.index_for_position(point).unwrap_or_else(|i| i);
     Position::new(line, tabs.source(shown))
 }

@@ -6,15 +6,17 @@ use gpui::{
 
 use crate::samples;
 use lievre_gpui::core::code::Position;
+use lievre_gpui::core::diff::{self, FileDiff};
 use lievre_gpui::core::line;
 use lievre_gpui::core::syntax::{Language, Syntax};
 use lievre_gpui::tokens::{self, radius, space, text, weight};
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
-use lievre_gpui::ui::diff::{DiffView, Layout, layout_switch};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::Kbd;
+use lievre_gpui::ui::segmented::SegmentedControl;
+use lievre_gpui::ui::split::{Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
 use lievre_gpui::ui::tracked::Tracked;
@@ -27,6 +29,7 @@ pub enum Page {
     Diff,
     Code,
     Unified,
+    Split,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -40,81 +43,195 @@ impl Page {
             Page::Diff => "diff",
             Page::Code => "code",
             Page::Unified => "unified",
+            Page::Split => "split",
         }
     }
     pub fn size(&self) -> (f32, f32) {
         match self {
-            Page::Components => (1200.0, 1000.0),
+            Page::Components => (1200.0, 1040.0),
             Page::Diff => (1200.0, 840.0),
-            Page::Code | Page::Unified => (1200.0, 760.0),
+            Page::Code | Page::Unified | Page::Split => (1200.0, 760.0),
+        }
+    }
+}
+
+/// How a diff is shown: the choices of the 1列｜左右 switch, in its order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Unified,
+    Split,
+}
+
+/// One file's diff, shown in one column or side by side. The view of a layout is made the first
+/// time it is chosen, and takes the "viewed" marks of the one shown before.
+pub struct Switched {
+    diff: FileDiff,
+    /// The base and head to color the views with (none: one color).
+    files: Option<(String, String)>,
+    pub layout: Layout,
+    pub unified: Option<Entity<UnifiedDiff>>,
+    pub split: Option<Entity<SplitDiff>>,
+    viewed: Vec<bool>,
+}
+
+impl Switched {
+    fn new(diff: FileDiff, files: Option<(String, String)>, viewed: Vec<bool>) -> Self {
+        Self {
+            diff,
+            files,
+            layout: Layout::Unified,
+            unified: None,
+            split: None,
+            viewed,
+        }
+    }
+
+    /// Shows `layout`, with the marks as they are now.
+    fn show(&mut self, layout: Layout, cx: &mut Context<Gallery>) {
+        self.viewed = match self.layout {
+            Layout::Unified => self.unified.as_ref().map(|v| v.read(cx).viewed().to_vec()),
+            Layout::Split => self.split.as_ref().map(|v| v.read(cx).viewed().to_vec()),
+        }
+        .unwrap_or_else(|| self.viewed.clone());
+        self.layout = layout;
+        let viewed = self.viewed.clone();
+        match layout {
+            Layout::Unified => {
+                if let Some(view) = &self.unified {
+                    view.update(cx, |v, cx| v.set_viewed(viewed, cx));
+                    return;
+                }
+                let diff = self.diff.clone();
+                let view = cx.new(|cx| {
+                    let mut v = UnifiedDiff::new(diff, cx);
+                    v.show_hunks(true, cx);
+                    v.set_viewed(viewed, cx);
+                    v
+                });
+                crate::measure::note("1列の差分を組んだ");
+                if let Some((base, head)) = &self.files {
+                    let syntax = Syntax::new(Language::TypeScript);
+                    view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
+                    crate::measure::note("base と head を色分けした");
+                }
+                cx.subscribe(&view, |this, _, event, cx| {
+                    if let UnifiedDiffEvent::Pressed { old, new, .. } = event {
+                        this.diff_pressed = Some((None, *old, *new));
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.unified = Some(view);
+            }
+            Layout::Split => {
+                if let Some(view) = &self.split {
+                    view.update(cx, |v, cx| v.set_viewed(viewed, cx));
+                    return;
+                }
+                let diff = self.diff.clone();
+                let view = cx.new(|cx| {
+                    let mut v = SplitDiff::new(diff, cx);
+                    v.show_hunks(true, cx);
+                    v.set_viewed(viewed, cx);
+                    v
+                });
+                crate::measure::note("左右の差分を組んだ");
+                if let Some((base, head)) = &self.files {
+                    let syntax = Syntax::new(Language::TypeScript);
+                    view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
+                    crate::measure::note("base と head を色分けした");
+                }
+                cx.subscribe(&view, |this, _, event, cx| {
+                    if let SplitDiffEvent::Pressed { side, old, new, .. } = event {
+                        this.diff_pressed = Some((Some(*side), *old, *new));
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.split = Some(view);
+            }
+        }
+    }
+
+    fn view(&self) -> Option<gpui::AnyElement> {
+        match self.layout {
+            Layout::Unified => self.unified.clone().map(|v| v.into_any_element()),
+            Layout::Split => self.split.clone().map(|v| v.into_any_element()),
         }
     }
 }
 
 pub struct Gallery {
     pub page: Page,
-    pub unified: Entity<DiffView>,
-    pub split: Entity<DiffView>,
-    /// The diff page's short and touching hunks (samples::short_hunks), in UnifiedDiff and in
-    /// the split view.
-    short: Option<(Entity<UnifiedDiff>, Entity<DiffView>)>,
+    /// The diff page's two columns: the same sample in one column and side by side.
+    pub samples: Vec<Switched>,
+    /// The diff page's short and touching hunks (samples::short_hunks), in both views.
+    short: Option<(Entity<UnifiedDiff>, Entity<SplitDiff>)>,
     /// The code page's view, its file's name and language, and where it was last pressed.
     pub code: Option<Entity<CodeView>>,
     code_name: SharedString,
     code_language: Option<Language>,
     pressed: Option<Position>,
-    /// The unified page's view (the 9000-line diff), and where it was last pressed.
-    pub unified_diff: Option<Entity<UnifiedDiff>>,
-    unified_pressed: Option<(Option<u32>, Option<u32>)>,
-    /// The chosen tab of each tab list (components page), and the open file of the file list
-    /// (unified page).
+    /// The unified and split pages' 9000-line diff, and the line last pressed in it (its column
+    /// in the split view, its base and head numbers).
+    pub long: Option<Switched>,
+    diff_pressed: Option<(Option<Side>, Option<u32>, Option<u32>)>,
+    /// The chosen tab of each tab list and segmented control (components page), and the open file
+    /// of the file list (unified and split pages).
     tab: usize,
     file_tab: usize,
     many_tab: usize,
+    segment: [usize; 2],
     file: usize,
 }
 
 impl Gallery {
     pub fn new(page: Page, cx: &mut Context<Self>) -> Self {
-        let make = |layout: Layout, cx: &mut Context<Self>| {
-            cx.new(|_| {
-                let mut view = DiffView::new(samples::BASE, samples::HEAD);
-                view.layout = layout;
-                // The second hunk is marked as viewed, to show both band colors.
-                if view.viewed.len() > 1 {
-                    view.viewed[1] = true;
-                }
-                view
-            })
-        };
-        let unified = make(Layout::Unified, cx);
-        let split = make(Layout::Split, cx);
         let mut gallery = Self {
             page,
-            unified,
-            split,
+            samples: Vec::new(),
             short: None,
             code: None,
             code_name: SharedString::default(),
             code_language: None,
             pressed: None,
-            unified_diff: None,
-            unified_pressed: None,
+            long: None,
+            diff_pressed: None,
             tab: 1,
             file_tab: 0,
             many_tab: 14,
+            segment: [1, 0],
             file: 0,
         };
-        if page == Page::Diff {
-            gallery.open_short_hunks(cx);
-        }
-        if page == Page::Code {
-            gallery.open_code(cx);
-        }
-        if page == Page::Unified {
-            gallery.open_unified(cx);
+        match page {
+            Page::Components => {}
+            Page::Diff => {
+                gallery.open_samples(cx);
+                gallery.open_short_hunks(cx);
+            }
+            Page::Code => gallery.open_code(cx),
+            Page::Unified => gallery.open_long(Layout::Unified, cx),
+            Page::Split => gallery.open_long(Layout::Split, cx),
         }
         gallery
+    }
+
+    /// The second hunk is marked as viewed, to show both band colors.
+    fn open_samples(&mut self, cx: &mut Context<Self>) {
+        let diff = diff::diff(samples::BASE, samples::HEAD, 3);
+        let mut viewed = vec![false; diff.hunks.len()];
+        if viewed.len() > 1 {
+            viewed[1] = true;
+        }
+        self.samples = [Layout::Unified, Layout::Split]
+            .into_iter()
+            .map(|layout| {
+                let mut sample = Switched::new(diff.clone(), None, viewed.clone());
+                sample.layout = layout;
+                sample.show(layout, cx);
+                sample
+            })
+            .collect();
     }
 
     /// The third hunk is marked as viewed: it touches the second, in the other color.
@@ -128,41 +245,30 @@ impl Gallery {
             view.set_viewed(viewed.clone(), cx);
             view
         });
-        let split = cx.new(|_| {
-            let mut view = DiffView::from_diff(diff);
-            view.layout = Layout::Split;
-            view.viewed = viewed;
+        let split = cx.new(|cx| {
+            let mut view = SplitDiff::new(diff, cx);
+            view.show_hunks(true, cx);
+            view.set_viewed(viewed, cx);
             view
         });
         self.short = Some((unified, split));
     }
 
-    /// The 9000-line diff in UnifiedDiff, colored from both files.
-    fn open_unified(&mut self, cx: &mut Context<Self>) {
+    /// The 9000-line diff, colored from both files.
+    fn open_long(&mut self, layout: Layout, cx: &mut Context<Self>) {
         let t = std::time::Instant::now();
         let (base, head, diff) = samples::long_diff();
-        let rows = diff.rows.len();
-        let hunks = diff.hunks.len();
-        let view = cx.new(|cx| UnifiedDiff::new(diff, cx));
         crate::measure::note(&format!(
-            "{rows} 行・{hunks} hunk の差分を組んだ（{:.0} ms）",
+            "{} 行・{} hunk の差分の行を作った（{:.0} ms）",
+            diff.rows.len(),
+            diff.hunks.len(),
             t.elapsed().as_secs_f64() * 1000.0
         ));
-        let t = std::time::Instant::now();
-        let syntax = Syntax::new(Language::TypeScript);
-        view.update(cx, |v, cx| v.highlight(&base, &head, &syntax, cx));
-        crate::measure::note(&format!(
-            "base と head を色分けした（{:.0} ms）",
-            t.elapsed().as_secs_f64() * 1000.0
-        ));
-        cx.subscribe(&view, |this, _, event, cx| {
-            if let UnifiedDiffEvent::Pressed { old, new, .. } = event {
-                this.unified_pressed = Some((*old, *new));
-                cx.notify();
-            }
-        })
-        .detach();
-        self.unified_diff = Some(view);
+        let viewed = vec![false; diff.hunks.len()];
+        let mut long = Switched::new(diff, Some((base, head)), viewed);
+        long.layout = layout;
+        long.show(layout, cx);
+        self.long = Some(long);
     }
 
     fn open_code(&mut self, cx: &mut Context<Self>) {
@@ -197,21 +303,30 @@ impl Gallery {
     /// Scrolls the diffs so the second hunk starts above the top edge: its checkbox and "+"
     /// are then shown stuck to the top (the sticky behaviour, in a still image).
     #[cfg(feature = "capture")]
-    pub fn scroll(views: &[Entity<DiffView>], cx: &mut App) {
-        for view in views {
-            view.update(cx, |this, _| {
-                if this.diff.hunks.len() < 2 {
-                    return;
-                }
-                let start = this.band(1).start;
-                let state = this.scroll.0.borrow();
-                let handle = state.base_handle.clone();
-                drop(state);
-                handle.set_offset(gpui::point(
-                    px(0.0),
-                    -px((start as f32 + 2.0) * lievre_gpui::ui::diff::ROW),
-                ));
-            });
+    pub fn scroll(gallery: &Entity<Gallery>, cx: &mut App) {
+        let mut targets = Vec::new();
+        for sample in &gallery.read(cx).samples {
+            let target = match sample.layout {
+                Layout::Unified => sample.unified.as_ref().map(|view| {
+                    let view = view.read(cx);
+                    let rows = view.diff().hunks.get(1).map(|h| h.rows.start);
+                    (view.scroll.clone(), rows)
+                }),
+                Layout::Split => sample.split.as_ref().map(|view| {
+                    let view = view.read(cx);
+                    let rows = (view.diff().hunks.len() > 1).then(|| view.band(1).start);
+                    (view.scroll.clone(), rows)
+                }),
+            };
+            targets.extend(target);
+        }
+        for (scroll, start) in targets {
+            let Some(start) = start else { continue };
+            let handle = scroll.0.borrow().base_handle.clone();
+            handle.set_offset(gpui::point(
+                px(0.0),
+                -px((start as f32 + 2.0) * lievre_gpui::ui::diff::ROW),
+            ));
         }
     }
 }
@@ -376,7 +491,7 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
         // Without it a long row (the 18 tabs) widens the column instead of scrolling.
         .min_w_0()
         .child(
-            panel("タブ", cx)
+            panel("タブと切り替え", cx)
                 .child(
                     Tabs::new(
                         "tabs",
@@ -438,6 +553,26 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
                             })
                         }
                     }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S6))
+                        .child(segmented(
+                            gallery,
+                            view.clone(),
+                            0,
+                            &["1列", "左右"],
+                            Size::Md,
+                        ))
+                        .child(segmented(
+                            gallery,
+                            view.clone(),
+                            1,
+                            &["全部", "未読", "済"],
+                            Size::Sm,
+                        )),
                 ),
         )
         .child(
@@ -488,6 +623,62 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
         )
         .child(panel("下の帯", cx).child(status_bar(cx)));
     div().flex().gap(px(space::S4)).child(left).child(right)
+}
+
+/// L9: the `slot`th segmented control of the components page.
+fn segmented(
+    gallery: &Gallery,
+    view: Entity<Gallery>,
+    slot: usize,
+    items: &[&'static str],
+    size: Size,
+) -> SegmentedControl {
+    SegmentedControl::new(
+        SharedString::from(format!("segmented-{slot}")),
+        ["見せ方", "絞り込み"][slot],
+        items.iter().copied(),
+        gallery.segment[slot],
+    )
+    .size(size)
+    .on_select(move |i, _, cx| {
+        view.update(cx, |this, cx| {
+            this.segment[slot] = i;
+            cx.notify();
+        })
+    })
+}
+
+/// The 1列｜左右 switch of a diff; `pick` finds the diff it switches in the gallery.
+fn layout_switch(
+    id: SharedString,
+    layout: Layout,
+    view: Entity<Gallery>,
+    pick: impl Fn(&mut Gallery) -> Option<&mut Switched> + 'static,
+) -> SegmentedControl {
+    let selected = match layout {
+        Layout::Unified => 0,
+        Layout::Split => 1,
+    };
+    SegmentedControl::new(id, "見せ方", ["1列", "左右"], selected)
+        .size(Size::Sm)
+        .on_select(move |i, _, cx| {
+            let layout = [Layout::Unified, Layout::Split][i];
+            view.update(cx, |this, cx| {
+                // Taken out while it makes a view, which needs the gallery's context.
+                let Some(switched) = pick(this) else {
+                    return;
+                };
+                let mut taken = std::mem::replace(
+                    switched,
+                    Switched::new(FileDiff::default(), None, Vec::new()),
+                );
+                taken.show(layout, cx);
+                if let Some(switched) = pick(this) {
+                    *switched = taken;
+                }
+                cx.notify();
+            })
+        })
 }
 
 /// Checkbox, the gutter's GutterCheckbox (L10) and Kbd. The gutter boxes have no visible
@@ -624,42 +815,79 @@ impl Gallery {
 }
 
 impl Gallery {
-    /// Scrolls the diff to a rewritten line and selects across it, for the capture.
+    /// Scrolls the diff to a rewritten line and selects across it (in the head's column when
+    /// side by side), for the capture.
     #[cfg(feature = "capture")]
-    pub fn select_unified_sample(view: &Entity<UnifiedDiff>, cx: &mut App) {
+    pub fn select_long_sample(gallery: &Entity<Gallery>, cx: &mut App) {
         use lievre_gpui::core::code::Selection;
-        view.update(cx, |view, cx| {
-            // fn307: its return line is rewritten (a deleted and an added row).
-            let Some(row) = view.diff().row_of_old(307 * 3 + 2) else {
-                return;
-            };
-            view.scroll_to_line(row.saturating_sub(4), cx);
-            view.select(
-                Some(Selection {
-                    anchor: Position::new(row + 1, 2),
-                    head: Position::new(row + 2, 1),
-                }),
-                cx,
-            );
-        });
+        let Some((unified, split)) = gallery
+            .read(cx)
+            .long
+            .as_ref()
+            .map(|long| (long.unified.clone(), long.split.clone()))
+        else {
+            return;
+        };
+        // fn307: its return line is rewritten (a deleted and an added row).
+        let line = 307 * 3 + 2;
+        if let Some(view) = unified {
+            view.update(cx, |view, cx| {
+                let Some(row) = view.diff().row_of_old(line) else {
+                    return;
+                };
+                view.scroll_to_line(row.saturating_sub(4), cx);
+                view.select(
+                    Some(Selection {
+                        anchor: Position::new(row + 1, 2),
+                        head: Position::new(row + 2, 1),
+                    }),
+                    cx,
+                );
+            });
+        }
+        if let Some(view) = split {
+            view.update(cx, |view, cx| {
+                let Some(row) = view.diff().row_of_old(line) else {
+                    return;
+                };
+                view.scroll_to_line(row.saturating_sub(4), cx);
+                view.select(
+                    Some((
+                        Side::Right,
+                        Selection {
+                            anchor: Position::new(row + 1, 2),
+                            head: Position::new(row + 3, 12),
+                        },
+                    )),
+                    cx,
+                );
+            });
+        }
     }
 
-    /// The file list on the left and UnifiedDiff over the 9000-line diff, with its size and
+    /// The file list on the left and the 9000-line diff, with the 1列｜左右 switch, its size and
     /// where it was pressed.
-    fn unified_page(&self, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
+    fn long_page(&self, view: Entity<Gallery>, cx: &App) -> impl IntoElement {
         let p = cx.palette();
-        let Some(diff) = self.unified_diff.clone() else {
+        let Some(long) = &self.long else {
             return div();
         };
-        let (rows, hunks) = {
-            let v = diff.read(cx);
-            (v.row_count(), v.diff().hunks.len())
-        };
-        let info = format!("sample.ts · {rows} 行 · {hunks} hunk · TypeScript");
+        let info = format!(
+            "sample.ts · {} 行 · {} hunk · TypeScript",
+            long.diff.rows.len(),
+            long.diff.hunks.len()
+        );
         let side = |n: Option<u32>| n.map_or("なし".to_string(), |n| format!("{n} 行"));
         let pressed = self
-            .unified_pressed
-            .map(|(old, new)| format!("押した行：base {} · head {}", side(old), side(new)))
+            .diff_pressed
+            .map(|(column, old, new)| {
+                let column = match column {
+                    Some(Side::Left) => "左 · ",
+                    Some(Side::Right) => "右 · ",
+                    None => "",
+                };
+                format!("押した行：{column}base {} · head {}", side(old), side(new))
+            })
             .unwrap_or_else(|| "押した行：なし".into());
         div()
             .flex_1()
@@ -669,10 +897,22 @@ impl Gallery {
             .gap(px(space::S3))
             .child(
                 div()
-                    .font(mono(weight::REGULAR))
-                    .text_size(px(text::MONO_MIN))
-                    .text_color(hsla(p.muted))
-                    .child(info),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font(mono(weight::REGULAR))
+                            .text_size(px(text::MONO_MIN))
+                            .text_color(hsla(p.muted))
+                            .child(info),
+                    )
+                    .child(layout_switch(
+                        "long-layout".into(),
+                        long.layout,
+                        view.clone(),
+                        |this| this.long.as_mut(),
+                    )),
             )
             .child(
                 div()
@@ -681,7 +921,7 @@ impl Gallery {
                     .flex()
                     .gap(px(space::S4))
                     .child(file_list(self, view, cx))
-                    .child(div().flex_1().min_w_0().child(diff)),
+                    .child(div().flex_1().min_w_0().children(long.view())),
             )
             .child(
                 div()
@@ -695,11 +935,11 @@ impl Gallery {
 /// One-line and touching hunks, in both views: every row is in view.
 fn short_hunks(
     unified: Entity<UnifiedDiff>,
-    split: Entity<DiffView>,
+    split: Entity<SplitDiff>,
     cx: &App,
 ) -> impl IntoElement {
-    let rows = unified.read(cx).row_count() as f32;
-    let column = |title: &'static str, view: gpui::AnyElement| {
+    let rows = [unified.read(cx).row_count(), split.read(cx).row_count()];
+    let column = |title: &'static str, rows: usize, view: gpui::AnyElement| {
         div()
             .flex_1()
             .min_w_0()
@@ -709,7 +949,7 @@ fn short_hunks(
             .child(Heading::new(title).level(2).size(HeadingSize::Minor))
             .child(
                 div()
-                    .h(px(rows * lievre_gpui::ui::diff::ROW + 2.0))
+                    .h(px(rows as f32 * lievre_gpui::ui::diff::ROW + 2.0))
                     .child(view),
             )
     };
@@ -717,10 +957,15 @@ fn short_hunks(
         .flex()
         .gap(px(space::S4))
         .child(column(
-            "1行の hunk（UnifiedDiff）",
+            "1行の hunk（1列）",
+            rows[0],
             unified.into_any_element(),
         ))
-        .child(column("1行の hunk（試作の左右）", split.into_any_element()))
+        .child(column(
+            "1行の hunk（左右）",
+            rows[1],
+            split.into_any_element(),
+        ))
 }
 
 /// L6: names and short marks, no sentences.
@@ -767,7 +1012,12 @@ impl Render for Gallery {
         let body = match self.page {
             Page::Components => components(self, cx.entity(), cx).into_any_element(),
             Page::Diff => {
-                let column = |title: &'static str, view: Entity<DiffView>, cx: &App| {
+                let view = cx.entity();
+                let columns = self.samples.iter().enumerate().map(|(i, sample)| {
+                    let title = match sample.layout {
+                        Layout::Unified => "1列",
+                        Layout::Split => "左右",
+                    };
                     div()
                         .flex_1()
                         .min_w_0()
@@ -780,14 +1030,19 @@ impl Render for Gallery {
                                 .items_center()
                                 .justify_between()
                                 .child(Heading::new(title).level(2).size(HeadingSize::Minor))
-                                .child(layout_switch(view.clone(), cx)),
+                                .child(layout_switch(
+                                    SharedString::from(format!("sample-layout-{i}")),
+                                    sample.layout,
+                                    view.clone(),
+                                    move |this| this.samples.get_mut(i),
+                                )),
                         )
                         .child(
                             div()
                                 .h(px(10.0 * lievre_gpui::ui::diff::ROW + 2.0))
-                                .child(view),
+                                .children(sample.view()),
                         )
-                };
+                });
                 let note = Text::new("hunk の上端が画面の外でも、チェックと + は上端に貼りつく。")
                     .size(TextSize::Small)
                     .muted();
@@ -795,13 +1050,7 @@ impl Render for Gallery {
                     .flex()
                     .flex_col()
                     .gap(px(space::S4))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(space::S4))
-                            .child(column("1列", self.unified.clone(), cx))
-                            .child(column("左右", self.split.clone(), cx)),
-                    )
+                    .child(div().flex().gap(px(space::S4)).children(columns))
                     .child(note)
                     .children(
                         self.short.as_ref().map(|(unified, split)| {
@@ -811,7 +1060,7 @@ impl Render for Gallery {
                     .into_any_element()
             }
             Page::Code => self.code_page(cx).into_any_element(),
-            Page::Unified => self.unified_page(cx.entity(), cx).into_any_element(),
+            Page::Unified | Page::Split => self.long_page(cx.entity(), cx).into_any_element(),
         };
         div()
             .size_full()

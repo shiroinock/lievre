@@ -5,6 +5,8 @@ pub mod code_view;
 pub mod diff;
 pub mod file_list;
 pub mod kbd;
+pub mod segmented;
+pub mod split;
 pub mod tabs;
 pub mod text;
 pub mod tracked;

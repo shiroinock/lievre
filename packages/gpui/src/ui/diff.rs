@@ -1,95 +1,263 @@
-//! The diff parts hunk-review needs (hunk-review#1 L1, L2, L8, L9, L10): diff rows, the hunk
-//! gutter with a sticky checkbox and "+", the unified and split views, and the 1列|左右 switch.
-//! Every line of the file is drawn (virtualised by uniform_list); nothing is folded.
+//! What the two diff views share (hunk-review#1 L1, L2, L8): [`super::unified::UnifiedDiff`] and
+//! [`super::split::SplitDiff`] keep the same data about a [`FileDiff`] (the drawn text, the syntax
+//! colors, the "viewed" marks), draw a line from the same cells, and lay the same hunk gutter with
+//! its sticky checkbox and "+" over the list.
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, HighlightStyle, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled,
-    StyledText, UniformListDecoration, UniformListScrollHandle, Window, div,
-    prelude::FluentBuilder, px, uniform_list,
+    AnyElement, App, Bounds, Context, Div, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledText, UniformListDecoration, WeakEntity, Window, div, px,
 };
 
 use super::checkbox::{GUTTER_TARGET, GutterCheckbox};
+use super::code_view::{CONTEXT, NUMBER_GAP, highlights};
 use super::{ActiveTheme, hsla, mono, sans};
-use crate::core::diff::{self, FileDiff, Kind, SplitRow};
+use crate::core::code::Tabs;
+use crate::core::diff::{FileDiff, Kind, Row, Side};
 use crate::core::line;
+use crate::core::syntax::Span;
 use crate::tokens::{Palette, radius, text, weight};
 
-/// Row height: the mono face at 14.4px on a 24px line (DESIGN.md「等幅に切り替える」).
-pub const ROW: f32 = 24.0;
+pub use super::code_view::{CELL, ROW};
+
 /// The hunk gutter: the checkbox and "+" side by side, each a 24×24 target (WCAG 2.5.8).
 pub const GUTTER: f32 = 2.0 * GUTTER_TARGET;
 // The controls are one row high, so a one-line hunk holds them.
 const _: () = assert!(GUTTER_TARGET <= ROW);
-const NUMBER: f32 = 4.0 * 7.2 + 12.0;
-const SIGN: f32 = 2.0 * 7.2;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Layout {
-    Unified,
-    Split,
+/// The width of the `+`/`−` column: the sign and a space.
+pub const SIGN: f32 = 2.0 * CELL;
+
+/// Lines longer than this (in bytes) are drawn in one color by default: a minified file's
+/// one long line would otherwise be cut into thousands of colored runs each frame.
+pub const COLOR_LIMIT: usize = 1000;
+
+/// The width of a number column for numbers of `digits` digits: the numbers and the gap after.
+pub fn number_width(digits: usize) -> f32 {
+    digits as f32 * CELL + NUMBER_GAP
 }
 
-pub struct DiffView {
-    pub diff: FileDiff,
-    split: Vec<SplitRow>,
-    split_bands: Vec<Range<usize>>,
-    /// Byte range of the changed middle per row, for the word-level emphasis (unified view).
-    emphasis: Vec<Option<Range<usize>>>,
-    /// The same for the split view, from the rows that sit side by side.
-    split_emphasis: Vec<Option<Range<usize>>>,
+/// The syntax colors of base and of head, by line (from 0).
+type Colors = (Arc<Vec<Vec<Span>>>, Arc<Vec<Vec<Span>>>);
+
+/// What a diff view keeps about the diff it draws. Cheap to clone: the rows are shared.
+#[derive(Clone)]
+pub(crate) struct Sheet {
+    pub diff: Arc<FileDiff>,
+    /// Each row's text as drawn (tabs as spaces), with the map back to the source bytes.
+    pub shown: Arc<Vec<(SharedString, Tabs)>>,
+    colors: Option<Colors>,
+    pub color_limit: Option<usize>,
+    /// Digits of the widest line number (at least 3).
+    pub digits: usize,
+    /// The hunk gutter is shown.
+    pub hunks: bool,
+    /// The "viewed" mark of each hunk (drawn only with the hunk gutter), one per hunk.
     pub viewed: Vec<bool>,
-    pub layout: Layout,
-    pub scroll: UniformListScrollHandle,
 }
 
-impl DiffView {
-    pub fn new(base: &str, head: &str) -> Self {
-        Self::from_diff(diff::diff(base, head, 3))
-    }
-
-    /// The same for rows and hunks that are already known.
-    pub fn from_diff(diff: FileDiff) -> Self {
-        let (split, split_bands) = diff::split(&diff);
-        let emphasis = diff::emphasis(&diff);
-        let split_emphasis = diff::split_emphasis(&diff, &split);
-        let viewed = vec![false; diff.hunks.len()];
+impl Default for Sheet {
+    fn default() -> Self {
         Self {
-            diff,
-            split,
-            split_bands,
-            emphasis,
-            split_emphasis,
-            viewed,
-            layout: Layout::Unified,
-            scroll: UniformListScrollHandle::new(),
-        }
-    }
-
-    fn row_count(&self) -> usize {
-        match self.layout {
-            Layout::Unified => self.diff.rows.len(),
-            Layout::Split => self.split.len(),
-        }
-    }
-
-    pub fn band(&self, hunk: usize) -> Range<usize> {
-        match self.layout {
-            Layout::Unified => self.diff.hunks[hunk].rows.clone(),
-            Layout::Split => self.split_bands[hunk].clone(),
+            diff: Arc::default(),
+            shown: Arc::default(),
+            colors: None,
+            color_limit: Some(COLOR_LIMIT),
+            digits: 3,
+            hunks: false,
+            viewed: Vec::new(),
         }
     }
 }
 
-fn row_bg(p: &Palette, kind: Option<Kind>) -> gpui::Hsla {
-    hsla(match kind {
-        Some(Kind::Context) => p.surface_raised,
-        Some(Kind::Del) => p.danger_soft,
-        Some(Kind::Add) => p.success_soft,
-        None => p.diff_filler,
-    })
+impl Sheet {
+    /// Replaces the diff: the colors and the "viewed" marks are dropped, the color limit and the
+    /// gutter stay.
+    pub fn set_diff(&mut self, diff: FileDiff) {
+        let shown: Vec<(SharedString, Tabs)> = diff
+            .rows
+            .iter()
+            .map(|row| {
+                let (text, tabs) = Tabs::expand(&row.text);
+                (SharedString::from(text), tabs)
+            })
+            .collect();
+        let widest = diff
+            .rows
+            .iter()
+            .flat_map(|r| [r.old, r.new])
+            .flatten()
+            .max()
+            .unwrap_or(1);
+        self.digits = (widest.max(1).ilog10() as usize + 1).max(3);
+        self.viewed = vec![false; diff.hunks.len()];
+        self.shown = Arc::new(shown);
+        self.diff = Arc::new(diff);
+        self.colors = None;
+    }
+
+    pub fn set_spans(&mut self, base: Vec<Vec<Span>>, head: Vec<Vec<Span>>) {
+        self.colors = Some((Arc::new(base), Arc::new(head)));
+    }
+
+    pub fn set_viewed(&mut self, mut viewed: Vec<bool>) {
+        viewed.resize(self.diff.hunks.len(), false);
+        self.viewed = viewed;
+    }
+
+    /// The word emphasis of each row (`emphasis`: bytes of the source rows) in the drawn bytes.
+    pub fn shown_emphasis(&self, emphasis: Vec<Option<Range<usize>>>) -> Vec<Option<Range<usize>>> {
+        emphasis
+            .into_iter()
+            .zip(self.shown.iter())
+            .map(|(e, (_, tabs))| e.map(|r| tabs.shown(r.start)..tabs.shown(r.end)))
+            .collect()
+    }
+
+    /// The colors of row `i` as drawn in the column of `side`, from that side's file and the row's
+    /// line number there (a line is colored as it parses in its file).
+    pub fn spans(&self, i: usize, side: Side) -> Vec<Span> {
+        let (Some((base, head)), Some(row)) = (&self.colors, self.diff.rows.get(i)) else {
+            return Vec::new();
+        };
+        if row.text.len() > self.color_limit.unwrap_or(usize::MAX) {
+            return Vec::new();
+        }
+        let (file, n) = match side {
+            Side::Left => (base, row.old),
+            Side::Right => (head, row.new),
+        };
+        let tabs = &self.shown[i].1;
+        n.and_then(|n| (n as usize).checked_sub(1))
+            .and_then(|line| file.get(line))
+            .map_or_else(Vec::new, |spans| {
+                spans
+                    .iter()
+                    .map(|s| Span {
+                        range: tabs.shown(s.range.start)..tabs.shown(s.range.end),
+                        token: s.token,
+                    })
+                    .collect()
+            })
+    }
+
+    /// The text of row `i` with its colors, the selected bytes and the changed middle.
+    pub fn styled(
+        &self,
+        p: &Palette,
+        i: usize,
+        side: Side,
+        selected: Option<Range<usize>>,
+        emphasis: Option<Range<usize>>,
+    ) -> StyledText {
+        let text = &self.shown[i].0;
+        let ground = match self.diff.rows[i].kind {
+            Kind::Del => p.diff_del_emphasis,
+            _ => p.diff_add_emphasis,
+        };
+        StyledText::new(text.clone()).with_highlights(highlights(
+            p,
+            text,
+            &self.spans(i, side),
+            selected,
+            emphasis.map(|r| (r, ground)),
+        ))
+    }
+
+    /// The gutter over a list whose rows `rows[h]` are hunk `h`'s band: its checkboxes set the
+    /// view's mark through `on_toggle`.
+    pub fn gutter<V: 'static>(
+        &self,
+        rows: impl Fn(usize) -> Range<usize>,
+        view: WeakEntity<V>,
+        on_toggle: fn(&mut V, usize, bool, &mut Context<V>),
+    ) -> Gutter {
+        let bands = self
+            .diff
+            .hunks
+            .iter()
+            .enumerate()
+            .map(|(h, hunk)| Band {
+                rows: rows(h),
+                label: hunk.label(&self.diff.rows).into(),
+                header: hunk.header().into(),
+                viewed: self.viewed.get(h).copied().unwrap_or(false),
+            })
+            .collect();
+        Gutter::new(bands, move |hunk, viewed, cx| {
+            view.update(cx, |this, cx| on_toggle(this, hunk, viewed, cx))
+                .ok();
+        })
+    }
+}
+
+/// The frame around a diff view's list: the mono face on the work surface, with CodeView's key
+/// context and the view's focus.
+pub(crate) fn frame(p: &Palette, id: &'static str, focus: &FocusHandle) -> Stateful<Div> {
+    div()
+        .id(id)
+        .key_context(CONTEXT)
+        .track_focus(focus)
+        .size_full()
+        .font(mono(weight::REGULAR))
+        .text_size(px(text::MONO_MIN))
+        .line_height(px(line::body(text::MONO_MIN)))
+        .text_color(hsla(p.code_variable))
+        .bg(hsla(p.surface_raised))
+        .border_1()
+        .border_color(hsla(p.border))
+        .rounded(px(radius::MD))
+        .overflow_hidden()
+}
+
+/// The ground of a line: none for context (the frame's `surface-raised`), the soft state colors
+/// for deleted and added rows.
+pub(crate) fn row_ground(p: &Palette, kind: Kind) -> Option<gpui::Hsla> {
+    match kind {
+        Kind::Context => None,
+        Kind::Del => Some(hsla(p.danger_soft)),
+        Kind::Add => Some(hsla(p.success_soft)),
+    }
+}
+
+/// A line number, right-aligned in a column `width` wide. On a selected row the numbers are muted,
+/// as in CodeView.
+pub(crate) fn number_cell(p: &Palette, width: f32, n: Option<u32>, selected: bool) -> Div {
+    div()
+        .flex_none()
+        .w(px(width))
+        .pr(px(NUMBER_GAP))
+        .flex()
+        .justify_end()
+        .text_color(hsla(if selected { p.muted } else { p.subtle }))
+        .children(n.map(|n| SharedString::from(n.to_string())))
+}
+
+/// The `+`/`−` column of a row.
+pub(crate) fn sign_cell(p: &Palette, row: &Row) -> Div {
+    let (sign, color) = match row.kind {
+        Kind::Del => ("−", p.danger),
+        Kind::Add => ("+", p.success),
+        Kind::Context => ("", p.text),
+    };
+    div()
+        .flex_none()
+        .w(px(SIGN))
+        .text_color(hsla(color))
+        .child(sign)
+}
+
+/// The code of a row: one line, cut at the right edge.
+pub(crate) fn code_cell(styled: StyledText) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .child(styled)
 }
 
 /// The gutter strip of one row: part of the hunk's band, or empty space outside hunks.
@@ -101,152 +269,6 @@ pub(crate) fn band_cell(p: &Palette, hunk: Option<usize>, viewed: &[bool]) -> im
             .bg(hsla(p.selected))
             .child(div().w(px(2.0)).h_full().bg(hsla(p.accent))),
         Some(_) => cell.bg(hsla(p.surface_sunken)),
-    }
-}
-
-fn number(p: &Palette, n: Option<u32>) -> impl IntoElement {
-    div()
-        .flex_none()
-        .w(px(NUMBER))
-        .pr(px(12.0))
-        .flex()
-        .justify_end()
-        .text_color(hsla(p.subtle))
-        .children(n.map(|n| n.to_string()))
-}
-
-fn sign(p: &Palette, kind: Option<Kind>) -> impl IntoElement {
-    let (s, c) = match kind {
-        Some(Kind::Del) => ("−", p.danger),
-        Some(Kind::Add) => ("+", p.success),
-        _ => ("", p.text),
-    };
-    div().flex_none().w(px(SIGN)).text_color(hsla(c)).child(s)
-}
-
-fn code(p: &Palette, text: &str, kind: Kind, emphasis: Option<Range<usize>>) -> impl IntoElement {
-    let bg = match kind {
-        Kind::Del => p.diff_del_emphasis,
-        _ => p.diff_add_emphasis,
-    };
-    let highlights = emphasis.filter(|r| !r.is_empty()).map(|r| {
-        (
-            r,
-            HighlightStyle {
-                background_color: Some(hsla(bg)),
-                ..Default::default()
-            },
-        )
-    });
-    div()
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_color(hsla(p.text))
-        .child(StyledText::new(SharedString::from(text.to_string())).with_highlights(highlights))
-}
-
-impl Render for DiffView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = *cx.palette();
-        let view = cx.entity();
-        let count = self.row_count();
-        let layout = self.layout;
-        let bands: Vec<Band> = (0..self.diff.hunks.len())
-            .map(|h| Band {
-                rows: self.band(h),
-                label: self.diff.hunks[h].label(&self.diff.rows).into(),
-                header: self.diff.hunks[h].header().into(),
-                viewed: self.viewed[h],
-            })
-            .collect();
-        let list = uniform_list("diff-rows", count, move |range, _, cx| {
-            let this = view.read(cx);
-            let p = *cx.palette();
-            range
-                .map(|i| match this.layout {
-                    Layout::Unified => {
-                        let row = &this.diff.rows[i];
-                        div()
-                            .flex()
-                            .w_full()
-                            .h(px(ROW))
-                            .bg(row_bg(&p, Some(row.kind)))
-                            .child(band_cell(&p, row.hunk, &this.viewed))
-                            .child(number(&p, row.old))
-                            .child(number(&p, row.new))
-                            .child(sign(&p, Some(row.kind)))
-                            .child(code(&p, &row.text, row.kind, this.emphasis[i].clone()))
-                            .into_any_element()
-                    }
-                    Layout::Split => {
-                        let s = &this.split[i];
-                        let side = |ix: Option<usize>, left: bool| {
-                            let row = ix.map(|ix| &this.diff.rows[ix]);
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .h_full()
-                                .bg(row_bg(&p, row.map(|r| r.kind)))
-                                .child(number(
-                                    &p,
-                                    row.and_then(|r| if left { r.old } else { r.new }),
-                                ))
-                                .child(sign(
-                                    &p,
-                                    row.map(|r| r.kind).filter(|k| *k != Kind::Context),
-                                ))
-                                .children(row.map(|r| {
-                                    code(
-                                        &p,
-                                        &r.text,
-                                        r.kind,
-                                        ix.and_then(|ix| this.split_emphasis[ix].clone()),
-                                    )
-                                }))
-                        };
-                        div()
-                            .flex()
-                            .w_full()
-                            .h(px(ROW))
-                            .child(band_cell(&p, s.hunk, &this.viewed))
-                            .child(side(s.left, true))
-                            .child(div().flex_none().w(px(1.0)).h_full().bg(hsla(p.border)))
-                            .child(side(s.right, false))
-                            .into_any_element()
-                    }
-                })
-                .collect::<Vec<_>>()
-        })
-        .with_decoration(Gutter::new(bands, {
-            let view = cx.entity().downgrade();
-            move |hunk, checked, cx| {
-                view.update(cx, |this, cx| {
-                    this.viewed[hunk] = checked;
-                    cx.notify();
-                })
-                .ok();
-            }
-        }))
-        .track_scroll(&self.scroll)
-        .size_full();
-        div()
-            .id(SharedString::from(match layout {
-                Layout::Unified => "diff-unified",
-                Layout::Split => "diff-split",
-            }))
-            .size_full()
-            .font(mono(weight::REGULAR))
-            .text_size(px(text::MONO_MIN))
-            .line_height(px(line::body(text::MONO_MIN)))
-            .bg(hsla(p.surface_raised))
-            .border_1()
-            .border_color(hsla(p.border))
-            .rounded(px(radius::MD))
-            .overflow_hidden()
-            .child(list)
     }
 }
 
@@ -290,9 +312,6 @@ impl UniformListDecoration for Gutter {
         let p = *cx.palette();
         let h = f32::from(item_height);
         let offset = -f32::from(scroll.y);
-        if std::env::var_os("LIEVRE_DEBUG").is_some() {
-            eprintln!("gutter visible={visible:?} scroll={scroll:?} h={h} bounds={bounds:?}");
-        }
         // GPUI hands the decoration the list's bounds already moved by the scroll offset, so
         // the layer is laid out in content coordinates: row i is at i * h, and the viewport's
         // top edge is at `offset`.
@@ -321,8 +340,8 @@ impl UniformListDecoration for Gutter {
                 .top(px(y))
                 .left_0()
                 .w(px(GUTTER));
-            // The rows under the layer take presses too (UnifiedDiff selects on them): a press
-            // on the checkbox or "+" stops here. The wheel still reaches the list, so the diff
+            // The rows under the layer take presses too (the views select on them): a press on
+            // the checkbox or "+" stops here. The wheel still reaches the list, so the diff
             // scrolls with the pointer over them.
             controls.interactivity().block_mouse_except_scroll();
             layer = layer.child(
@@ -369,64 +388,4 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         .font(sans(weight::BOLD))
         .text_size(px(text::BASE))
         .child("+")
-}
-
-/// L9: the 1列|左右 switch.
-pub fn layout_switch(view: Entity<DiffView>, cx: &App) -> impl IntoElement {
-    let p = *cx.palette();
-    let current = view.read(cx).layout;
-    // Ids carry the view, so two switches on one page keep separate hover and focus state.
-    let key = view.entity_id();
-    let item = |label: &'static str, layout: Layout| {
-        let selected = current == layout;
-        let view = view.clone();
-        div()
-            .id(SharedString::from(format!("{label}-{key}")))
-            .role(gpui::Role::RadioButton)
-            .aria_label(label)
-            .aria_toggled(if selected {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .focusable()
-            .px(px(12.0))
-            .h(px(32.0 - 2.0))
-            .flex()
-            .items_center()
-            .rounded(px(radius::SM))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .cursor_pointer()
-            .font(sans(if selected {
-                weight::BOLD
-            } else {
-                weight::REGULAR
-            }))
-            .text_size(px(text::MD))
-            .text_color(hsla(if selected { p.text } else { p.muted }))
-            .when(selected, |el| {
-                el.bg(hsla(p.surface_raised))
-                    .border_color(hsla(p.border_strong))
-            })
-            .focus_visible(move |s| s.border_color(hsla(p.focus)))
-            .on_click(move |_, _, cx| {
-                view.update(cx, |this, cx| {
-                    this.layout = layout;
-                    cx.notify();
-                })
-            })
-            .child(label)
-    };
-    div()
-        .id(SharedString::from(format!("layout-switch-{key}")))
-        .role(gpui::Role::RadioGroup)
-        .aria_label("見せ方")
-        .flex()
-        .p(px(1.0))
-        .gap(px(2.0))
-        .rounded(px(radius::MD))
-        .bg(hsla(p.surface_sunken))
-        .child(item("1列", Layout::Unified))
-        .child(item("左右", Layout::Split))
 }

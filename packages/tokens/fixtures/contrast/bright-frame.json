@@ -47,7 +47,8 @@
     "code-variable": "var(--lv-text)",
     "code-punctuation": "var(--lv-muted)",
     "diff-add-emphasis": "#b9e4d6",
-    "diff-del-emphasis": "#f6c8c1"
+    "diff-del-emphasis": "#f6c8c1",
+    "diff-filler": "#d2d5d8"
   },
   "ink": {
     "bg": "#0c1116",
@@ -94,6 +95,7 @@
     "code-variable": "var(--lv-text)",
     "code-punctuation": "var(--lv-muted)",
     "diff-add-emphasis": "#1d5446",
-    "diff-del-emphasis": "#6a302a"
+    "diff-del-emphasis": "#6a302a",
+    "diff-filler": "#05090d"
   }
 }

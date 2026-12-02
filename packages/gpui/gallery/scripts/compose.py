@@ -28,4 +28,5 @@ for scheme in ["lievre", "slate"]:
         half(src / f"diff-{scheme}-{mode}.png").save(dst / f"diff-{scheme}-{mode}.png", optimize=True)
         half(src / f"code-{scheme}-{mode}.png").save(dst / f"code-{scheme}-{mode}.png", optimize=True)
         half(src / f"unified-{scheme}-{mode}.png").save(dst / f"unified-{scheme}-{mode}.png", optimize=True)
+        half(src / f"split-{scheme}-{mode}.png").save(dst / f"split-{scheme}-{mode}.png", optimize=True)
 print(f"wrote {dst}")

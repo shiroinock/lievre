@@ -66,9 +66,9 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 - **4px の格子**：行の高さは `core::line` の試験で、DESIGN.md の値（12→20、14→24、16→28、22→32、14.4→24）と同じ答えになることを確かめています。
 - **配置（上下左右の中央・操作の高さと余白）**：測れる。`packages/gpui/gallery/tests/layout.rs` が、部品を GPUI のテスト用の窓に描き、描いたものから React 版の `measure-alignment.js` と同じ距離（枠の内側から字までの `l` `r` `t` `b`）を測ります（[packages/gpui/README.md](../packages/gpui/README.md) の「配置の検査」）。
   - 箱は `Window::painted_quads()` の四角。字の位置は GPUI に取り出す口が無いので、外側の div に下線を付け、部品の中の字が継いだ下線（`Window::painted_underlines()`）の左端・幅・高さから、送りの範囲とベースラインを出します。上下は日本語の字面の枠で、左右は送りの範囲で測ります（React 版の左右は墨）。
-  - 見たもの：Button（主・副・危険・押せない × Md・Sm × comfortable・compact）、Badge、Tabs、1列｜左右の切り替え、差分の溝のチェックと `+`（横に並び、1行の hunk と隣り合う hunk でも自分の hunk の中に収まって重ならないこと、流すと上端に貼りついて下端で押し上がること）、Checkbox（箱をラベルの1行目の中央に。折り返しても1行目）、GutterCheckbox（16px の箱を 24px の押せる範囲の中央に）、Kbd（高さ 20px、左右の中央）。すべて、上下 0.8px・左右 0.5px の内に入りました（測った表は試験の出力）。
+  - 見たもの：Button（主・副・危険・押せない × Md・Sm × comfortable・compact）、Badge、Tabs、切り替え（SegmentedControl。項目の高さと左右の余白、字の中央、押す・キーで選ぶ、Tab のとまり）、差分の溝のチェックと `+`（1列と左右。横に並び、1行の hunk と隣り合う hunk でも自分の hunk の中に収まって重ならないこと、流すと上端に貼りついて下端で押し上がること）、左右の差分（欄の幅と行番号・コードの位置、空の欄、欄の中の選択と写し、押したイベント、行へ送ること）、Checkbox（箱をラベルの1行目の中央に。折り返しても1行目）、GutterCheckbox（16px の箱を 24px の押せる範囲の中央に）、Kbd（高さ 20px、左右の中央）。すべて、上下 0.8px・左右 0.5px の内に入りました（測った表は試験の出力）。
   - 見つかったこと：GPUI は字の箱を整数の px に丸めて組み、字はその左に寄るので、送りが整数の px でない字（英数字を含むもの）は、最大 0.5px 左に寄ります。基準の内ですが、溝の `+` はちょうど上限です。
-- **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。GPUI のテスト用の窓（`TestWindow`）は AccessKit の木を作らないので、試験では読めません。GutterCheckbox は名前を引数で必ず取り、空なら止まります。gpui の要素には AccessKit の「押せない」の状態を付ける口が無いので、押せないチェックは説明（`aria_description`）に「押せない」と書きます。
+- **読み上げ**：部品に AccessKit の役割と名前（`Role::Button`・`Role::Tab` と `aria_selected`・`Role::CheckBox` と `aria_toggled`・切り替えの `Role::RadioGroup` と `Role::RadioButton`・見出しの `aria_level`）を付けました。VoiceOver での確認はしていません。GPUI のテスト用の窓（`TestWindow`）は AccessKit の木を作らないので、試験では読めません。GutterCheckbox は名前を引数で必ず取り、空なら止まります。gpui の要素には AccessKit の「押せない」の状態を付ける口が無いので、押せないチェックは説明（`aria_description`）に「押せない」と書きます。
 
 ## 4. 部品と画面の比べ
 
@@ -99,7 +99,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 | Paper  | ![](gpui-foundation/diff-lievre-paper.png) | ![](gpui-foundation/diff-slate-paper.png) |
 | Ink    | ![](gpui-foundation/diff-lievre-ink.png)   | ![](gpui-foundation/diff-slate-ink.png)   |
 
-上の段は、2つ目の hunk（見た印つき）の上端を画面の外まで流した状態です。チェックと `+` は画面の上端に貼りついています。下の段は、1行の hunk と隣り合う hunk（`gallery/src/samples.rs` の `short_hunks`。3つ目は見た印つき）を、左は UnifiedDiff、右は試作の左右で描いたものです。
+上の段は、同じ差分を左は1列（UnifiedDiff）、右は左右（SplitDiff。5.4 節）で、2つ目の hunk（見た印つき）の上端を画面の外まで流した状態です。チェックと `+` は画面の上端に貼りついています。下の段は、1行の hunk と隣り合う hunk（`gallery/src/samples.rs` の `short_hunks`。3つ目は見た印つき）を、左は UnifiedDiff、右は SplitDiff で描いたものです。
 
 - **全文**：`core::diff` は両方のファイルの全部の行を持ち、hunk（`-U3`）は見た印の単位にだけ使います。1列は全行を流し、左右は文脈の行を同じ高さに並べ、hunk の中は消した行と足した行を上から組にして、短い側を空の行で埋めます。試験で「base の全行が左に、head の全行が右にある」ことを確かめています。描くのは `uniform_list` で、見えている行だけです。
 - **hunk の溝**：行番号のさらに左の 48px の帯。各行が自分の分の帯を描くので、積み重なって hunk の高さいっぱいになります。見ていない hunk は `surface-sunken`、見た hunk は `selected` の地と左端の `accent` の線。`@@` の行は無く、範囲はチェックの読み上げの名前（変えた行だけ。例：`見た: 14 行 → 14〜15 行`）とツールチップ（`-U3` の範囲。例：`@@ -11,7 +11,8 @@`）だけです。
@@ -120,7 +120,7 @@ Lievre Sans（IBM Plex Sans JP の行の箱だけを直したもの）には `ha
 - **sticky**：チェックと `+` は行の中に描かず、`uniform_list` の `UniformListDecoration` で、リストの上に重ねる層として描きます。上端の位置は `max(hunk の上端, 画面の上端)` を `hunk の下端 − 操作の高さ`（24px）で頭打ちにしたものです。注意：GPUI がこの層に渡す `bounds` は、スクロールの分だけもうずらしてあります（内容の座標）。画面の座標のつもりで計算すると、操作が見えなくなります。
 - **チェックボックス（L10）**：見せるのは 16px の箱で、押せる範囲は 24px 四方（WCAG 2.5.8）。名前は必ず付けます。
 - **語の強調**：変わった行の組の、間の違うところにトークン `diff-add-emphasis`・`diff-del-emphasis`（9節）の地を付けます。組にするのは、半分以上が同じままの行どうしだけです（上から順に組にすると、書き直した行が端から端まで塗られたため）。1列では、一続きの変更の中で似た行を探して組にし、左右では、隣に並んだ行どうしだけを比べます（離れた行の強調が隣に出ないように）。
-- **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、差分の行の色分け（tree-sitter の色分けは次の節の CodeView で作った）、範囲を選んでコメントする操作。
+- **作っていないもの**：横に長い行の横スクロール（今は切っている）、キー操作（Space・j/k）、範囲を選んでコメントする操作。
 
 ## 5.1 コードの表示（CodeView）と色分け
 
@@ -147,14 +147,13 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 9000 行の `.ts`（`long_ts`）の 50 関数ごとに、戻り値の行を1つ書き直し、注釈を1行足し、関数を1つ消した差分（9120 行・180 hunk、`gallery/src/samples.rs` の `long_diff`）を、書き直した行のあたりまで流し、2行ほどを選んだ状態です。
 
-- **UnifiedDiff（L1 の最初の形）**：`ui::unified`。呼び出し側が `core::diff::FileDiff`（行と hunk）を渡して作り、差分は自分で取りません（試作の `DiffView::new(base, head)` の LCS は n×m の表で、9000×9000 行だと 300 MB を超えるため）。`FileDiff::from_rows` は、並べた行から `git diff -U3` と同じまとめ方で hunk を組みます。
-- **行**：CodeView と同じ 24px の行（行の描き方・選択・押した位置は CodeView と分け合う）。行番号の溝は古い・新しいの2列で、印の欄（`−` は `danger`、`+` は `success`）、消した行は `danger-soft`、足した行は `success-soft` の地。語の強調（`diff-del-emphasis`・`diff-add-emphasis`）は 5節の1列と同じ組み方で、一続きの変更の中の行の組が 40000 を超えると付けません（組を探すのが行の数の積になるため）。選んだ字の地は、足した行・消した行でも `selected` です（9節の T3）。
+- **UnifiedDiff（L1 の最初の形）**：`ui::unified`。呼び出し側が `core::diff::FileDiff`（行と hunk）を渡して作り、差分は自分で取りません（行を総当たりで比べる LCS は n×m の表で、9000×9000 行だと 300 MB を超えるため）。`FileDiff::from_rows` は、並べた行から `git diff -U3` と同じまとめ方で hunk を組みます。
+- **行**：CodeView と同じ 24px の行（行の描き方・選択・押した位置は CodeView と分け合い、差分の行の中身・色分け・溝は SplitDiff と分け合う `ui::diff`）。行番号の溝は古い・新しいの2列で、印の欄（`−` は `danger`、`+` は `success`）、消した行は `danger-soft`、足した行は `success-soft` の地。語の強調（`diff-del-emphasis`・`diff-add-emphasis`）は 5節の1列と同じ組み方で、一続きの変更の中の行の組が 40000 を超えると付けません（組を探すのが行の数の積になるため）。選んだ字の地は、足した行・消した行でも `selected` です（9節の T3）。
 - **色分け**：`highlight(base, head, syntax)` で base と head の全文を色分けし、消した行は base の、ほかの行は head の、その行の番号の色を引きます（行だけを色分けすると、複数行の文字列や注釈の途中で色が崩れるため）。UI の外で回すなら、`Syntax::highlight` の結果を `set_spans` に渡します。1000 バイトを超える行（minify したものなど）は1色で描きます（`set_color_limit` で変える。`None` で全部の行を色分け）。
 - **選ぶ・写す・送る**：CodeView と同じ（ドラッグとシフトのクリック、⌘C / Ctrl+C、⌘A / Ctrl+A、`scroll_to_line`）。位置の行は差分の行の番号で、写すのは行の中身だけ（印と番号は入れない）。押したときの `UnifiedDiffEvent::Pressed` には、その行の base と head の行番号も入れます（定義へ飛ぶとき、どちらのファイルを引くかを決めるため）。行番号から行を引くのは `FileDiff::row_of_new`・`row_of_old`。
 - **hunk の溝**：`show_hunks(true)` で、5節の溝（幅 48px。チェックと `+` を横に並べた sticky）を行番号の左に出します（既定は出さない。hunk-review の段1では使わず、段2で足す）。チェックを替えると `UnifiedDiffEvent::Viewed` が出ます。見た印は `set_viewed`（hunk の数に長さをそろえる）と `viewed` で読み書きします。溝の層は下の行に重なるので、チェックと `+` の箱は押したことを下に通しません（通すと、下の行の選択が消えて `Pressed` が出る）。ホイールは通すので、箱の上でも差分は流れます（`occlude` はホイールも止めるので使わず、`block_mouse_except_scroll` にした）。
-- **試作の DiffView**：残します。左右の差分（L8）と、1列｜左右の切り替え（L9）の見本と配置の検査がまだこれを使うためです。溝の層（`Gutter`）は UnifiedDiff と分け合う形にしました。左右を UnifiedDiff と同じ土台（呼び出し側が渡す `FileDiff`・色分け・選択）に寄せるのは、L8 を作るときにします。
-- **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page unified --measure`）：起動から最初の絵まで 0.32〜0.37 秒（手元の release で、その起動の1回目だけ 1.05 秒）。そのうち差分の組み立てが 2〜3 ms、base と head の色分けが 147〜152 ms。最初の絵の 0.5 秒あとの RSS は 146 MB（`/usr/bin/time -l` の最大も 146 MB）で、同じときに測った CodeView のページ（0.25 秒・140 MB）より 6 MB 多いだけです。
-- **作っていないもの**：左右（L8）、横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作。
+  - **測った値**（aarch64-darwin、`nix build .#gpui` の `lievre-gpui-gallery --page unified --measure`、4回）：起動から最初の絵まで 0.32〜0.36 秒。そのうち差分の行を作るのが 2 ms、base と head の色分けが 123〜136 ms。最初の絵の 0.5 秒あとの RSS は 146 MB（1回目だけ 154 MB。`/usr/bin/time -l` の最大も同じ）。溝（`show_hunks`）と切り替えを足す前（同じ機械で 4回測り直した）は 0.32〜0.38 秒・146〜147 MB で、変わりません。
+- **作っていないもの**：横に長い行の横スクロール、キー操作（j/k・Space）、範囲を選んでコメントする操作。
 
 ## 5.3 左の帯のファイルの行（FileListItem）とタブを選ぶ口
 
@@ -166,6 +165,24 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 - **タブを選ぶ口**：`Tabs::on_select(index)`。押す、フォーカスのあるタブで Enter / Space、← → Home End（WAI-ARIA のタブの形で、動かすと選ぶ）。キーで動かしたときはフォーカスも移し、Tab のとまりは選んだタブだけです（Tab で並びの外へ出る）。閉じる口（× や中クリック）はまだ作っていません。
 - **多いタブ**：並びの幅に入らないタブは横に流れ（トラックパッド、Shift とホイール）、選んだタブが替わるたびに見える位置へ送ります（押したとき・キーで選んだとき・呼び出し側が替えたとき）。下の 1px の線は並びの幅のままです。注意：GPUI の flex の子は既定で中身の幅より狭くならないので、Tabs を置く列には `min_w_0()` が要ります（無いと、列ごと広がって流れない）。
 - 配置の検査：FileListItem の高さと左右の余白・名前の字面の中央・見出しの高さと字の左・長い名前でも進みが行の中にあること・押す・キーで選ぶ・15 行を 3 行の高さに入れて、呼び出し側が選んだときと Home・End のときに選んだ行が見えること、タブの押す・キーで選ぶ、18 個のタブで 1・10・18 番目を選んだときに選んだタブの線が並びの幅の中にあること。
+
+## 5.4 左右の差分（SplitDiff）と切り替え（SegmentedControl）
+
+| テーマ | lievre                                      | slate                                      |
+| ------ | ------------------------------------------- | ------------------------------------------ |
+| Paper  | ![](gpui-foundation/split-lievre-paper.png) | ![](gpui-foundation/split-slate-paper.png) |
+| Ink    | ![](gpui-foundation/split-lievre-ink.png)   | ![](gpui-foundation/split-slate-ink.png)   |
+
+5.2 節と同じ 9120 行の差分を左右で開き、同じ書き直した行のあたりまで流して、右の欄の3行ほどを選んだ状態です。
+
+- **SplitDiff（L8）**：`ui::split`。UnifiedDiff と同じ `FileDiff` を渡して作り、行の中身・色分け・選択・押した位置・hunk の溝を分け合います。左の欄が base の全文、右の欄が head の全文で、`uniform_list` の1行が左右の2欄を持つので、流しても左右はずれません。消した行と足した行は上から組にして並べ、片側に行が無いところは `diff-filler`（9節）の地の空の欄にします（番号も字もありません）。欄の幅は半分ずつで、間に 1px の `border` の線を引き、行番号は欄ごとに1列です。語の強調は、隣に並んだ行どうしだけを比べます。
+- **選ぶ・写す**：選択は始めた欄に留まり、その欄のファイルの行だけを選んで写します（空の欄は飛ばす）。もう片方の欄の上へドラッグすると、選んでいる欄の同じ高さの行の端まで伸びます。空の欄を押しただけでは何も選ばず、イベントも出ません（そこから行へドラッグすると選べます）。シフトのクリックは同じ欄の選択を伸ばし、⌘A / Ctrl+A は選んでいる欄（無ければ右）のファイル全体を選びます。
+- **口**：押すと `SplitDiffEvent::Pressed { side, position, old, new, modifiers }`、チェックを替えると `SplitDiffEvent::Viewed { hunk, viewed }`。位置の行は UnifiedDiff と同じ差分の行の番号で、`scroll_to_line` もその番号を取り、その行を描く行へ送ります。
+- **hunk の溝**：`show_hunks(true)` で、左の欄の左に1本出します。帯の高さは、その hunk を描く行（左右の組）の分です。見た印は `viewed`・`set_viewed` が UnifiedDiff と同じ形なので、1列と左右を切り替えても引き継げます。選択と流した位置は引き継ぎません（呼び出し側が `scroll_to_line` で合わせます）。
+- **SegmentedControl（L9）**：`ui::segmented`。2つか3つの短い選択肢から1つを選ぶ切り替え（1列｜左右）で、形は React 版の `.lv-segmented` と同じです。選ぶのは呼び出し側で、`on_select(index)` が押した・キーで選んだ番号を渡します。選んだ項目は `accent` の線・`selected` の地・太字（色だけに頼らない）。大きさは密度の操作の高さ（`Md`）と 32px（`Sm`）。React 版と同じく、← → ↑ ↓ Home End はフォーカスだけを移し、Enter / Space で選びます。Tab のとまりは選んだ項目だけで、読み上げは `RadioGroup` と `RadioButton` です。
+- **試作の DiffView**：SplitDiff と SegmentedControl に置き換えて消しました（`DiffView`・`Layout`・`layout_switch`）。自分で行を比べる作りで大きいファイルに使えず、見本の窓と配置の検査は新しい部品で足りるためです。hunk-review が固定している版は UnifiedDiff と `FileDiff` の側だけを使っています。
+  - **測った値**（同じ 9120 行・180 hunk の差分を `--page split --measure`、4回）：起動から最初の絵まで 0.34〜0.37 秒（1回目だけ 0.71 秒）。そのうち左右の行の組み立てが 17〜19 ms、base と head の色分けが 128〜140 ms。最初の絵の 0.5 秒あとの RSS は 148 MB（`/usr/bin/time -l` の最大も 148 MB）で、1列（146 MB）より 2 MB 多いだけです。1列と左右はどちらも差分の全行を持ち、描くのは見えている行だけです。
+- **作っていないもの**：欄ごとの横スクロール（設計の L8 にある。UnifiedDiff にも横スクロールは無く、長い行は欄の端で切れる）、行の折り返し、キー操作（j/k・Space）、範囲を選んでコメントする操作。
 
 ## 6. テーマと外観
 
@@ -219,7 +236,16 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 選択が足した行・消した行に重なったときの地（hunk-review#1 の T3）はトークンを足さず、選んだ行は `selected` のままにします（ユーザーの決め、2026-11-30。行の地との色の差がいちばん見やすいため）。`selected` の上の `text`・`muted`・`code-*` が 4.5:1 に届くことは、contrast-rules.json の組が確かめています。
 
-まだ案のままのもの：左右の差分の空の行の地 `diff-filler`（T2。`var(--lv-surface-sunken)`）。字は載らず、文脈の行（`surface-raised`）と見分けられます。`packages/gpui/proposed/tokens.json` に置き、L8 を作るときに tokens.css に移します。
+左右の差分の空の欄の地 `diff-filler`（T2）も tokens.css にあります。字は載らないので、条件は隣り合う行の地と明るさで見分けられること（1.2:1 以上。組は contrast-rules.json）です。案のとき当てていた `surface-sunken` は、Paper の足した行・消した行の地との比が 1.02・1.00 しかないので使いません。
+
+| 配色・テーマ  | `diff-filler` | 文脈の行（`surface-raised`） | 足した行（`success-soft`） | 消した行（`danger-soft`） |
+| ------------- | ------------- | ---------------------------- | -------------------------- | ------------------------- |
+| lievre・Paper | `#d2d5e3`     | 1.46                         | 1.24                       | 1.21                      |
+| lievre・Ink   | `#05061a`     | 1.26                         | 1.50                       | 1.43                      |
+| slate・Paper  | `#d2d5d8`     | 1.47                         | 1.25                       | 1.22                      |
+| slate・Ink    | `#05090d`     | 1.27                         | 1.50                       | 1.42                      |
+
+Ink の `diff-filler` は、見ていない hunk の溝の帯（`surface-sunken`）とほとんど同じ明るさなので、左の欄の空のところは帯とつながって見えます（文脈の行より 1.2:1 以上暗くすると避けられません）。
 
 ## 10. lievre#74（配色の差し込み）との関係
 
@@ -231,7 +257,7 @@ hunk-review の試しと同じ 9000 行の `.ts`（`gallery/src/samples.rs` の 
 
 1. **置き場所**（済み）：`packages/gpui`（crate の名前は `lievre-gpui`）。直下に Cargo のワークスペースを置き、直下の flake の出力に足す。見本の窓と測りの道具は、別の crate `lievre-gpui-gallery`（`packages/gpui/gallery`）にした。`gpui-pre` は `=` で固定し、hunk-review と同じ版にそろえる（上げるのは月に1度ほど、手で）。
 2. **トークン**（済み）：`@lievre/tokens` の `pnpm run tokens` が、tokens.json と一緒に Rust の `tokens.rs` も書き出す（今の `gen-tokens.mjs` を移す）。書き出し忘れは `pnpm test` で止める。
-3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の地のトークン（9節）は tokens.css に移す（T1 は済み。`diff-filler` は L8 のとき）。
+3. **確かめの決まり**：#74 の `contrast-rules.json` を Rust からも読み、React・TUI・GPUI が同じ組と下限で検査する。差分の地のトークン（9節）は tokens.css に移す（T1・T2 とも済み）。
 4. **配置の検査**（済み）：`painted_quads()` と字の下線から、上下左右の中央・操作の高さと左右の余白を測る試験を作った（`packages/gpui/gallery/tests/layout.rs`。React 版の `test:layout` に当たるもの）。部品を足したら、ここにも足す。
 5. **組版の自前**：字間を出す要素は作った（`Tracked`）。約物の詰めの `chws` は見極めた（2節の「chws の見極め」）。Lievre Sans に `chws` を足すのは lievre-fonts の側で進め、GPUI を切り替えるか（`trim_pairs` をやめるか、run の境の分だけ残すか）は、その版が出てから決める。`Lievre Wide Marks` をデスクトップでも配るかは、まだ決めていない。
 6. **部品**：hunk-review の段 0（hunk-review#1 の「作る順番」）に合わせ、CodeView（L0）と色分け（L3・T4）、差分（L1・L2・L8・L9・L10）、FileTab（L4）、FileListItem（L5）、StatusBar（L6）、Banner（L7）、Textarea（IME）を足す。フォーカスの輪郭をキーボードで動かして確かめ、配置の検査にも入れる。

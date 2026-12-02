@@ -68,6 +68,7 @@ export const FADE_GROUPS = {
       'surface',
       'surface-raised',
       'surface-sunken',
+      'diff-filler',
       'text',
       'muted',
       'subtle',
