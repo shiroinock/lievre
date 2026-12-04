@@ -13,8 +13,8 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 | 場所                   | 内容                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 46 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き                                                                                                                                                                                                                                                      |
-| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）                                                                                                                                                                               |
-| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、字間を付けた字の `Tracked`） |
+| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）、本文と IME の編集状態（`textarea`） |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、複数行の入力欄 `Textarea`、字間を付けた字の `Tracked`） |
 | `proposed/tokens.json` | tokens.json に足す案（いまは無い）                                                                                                                                                                                                                                                                                                                                                                                              |
 | `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                                                                                                                                                                                                                                                                         |
 | `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                                                                                                                                                                                                                                                                    |
@@ -117,6 +117,27 @@ lievre-gpui = { path = "…", features = ["lang-typescript", "lang-ruby"] }   # 
 ```
 
 CodeView・UnifiedDiff・SplitDiff のどれかを使うときは、根で一度 `lievre_gpui::ui::code_view::init(cx)` を呼びます（⌘C・⌘A のキーを割り当てる。差分の2つも同じ割り当てを使う）。
+
+## 複数行の入力欄
+
+起動時に `lievre_gpui::ui::textarea::init(cx)` を一度呼んで、キーを割り当てます。入力欄は Entity にし、読み上げに使う名前を渡します。
+
+```rust
+use lievre_gpui::ui::textarea::Textarea;
+
+let input = cx.new(|cx| {
+    Textarea::new("レビューコメント", cx)
+        .placeholder("コメントを書く")
+        .min_lines(2)
+        .max_lines(6)
+});
+```
+
+`text()` で確定済みの本文を読み、`set_text(text, window, cx)` で入れ替えます。`selected_range()` はその本文に対する UTF-8 のバイト範囲です。変換中は変換開始前の本文と選択範囲を返し、IME には変換中文字を含む本文の UTF-16 位置を渡します。本文が確定して変わると `TextareaEvent::Changed` を、⌘Enter（Linux・Windows は Ctrl+Enter）と Esc はそれぞれ `Submit` と `Cancel` を出します。送信や取り消しに使う処理は持ち主が決めます。IME 変換中は変換の操作が優先されます。
+
+表示行数は既定で4〜12行です。上限を超えた分は欄の中でスクロールします。日本語の折り返しは GPUI の ICU に従い、約物が続くところは Lievre Sans の `halt` で詰めます。GPUI の折り返し規則によっては、小書きの仮名や長音記号が行頭に来ます。右から左に書く文字が混ざると、字の見た目とキャレットの移動順がずれることがあります。
+
+ダブルクリックで単語を、3回以上のクリックで改行を含む論理行を選びます。無効な欄もスクロールできます。変換中に欄をクリックすると変換中文字を確定してから選択します。変換中に `set_text` を呼ぶと、OS の入力側の変換は残ります。呼ぶ側は変換が終わってから呼びます。
 
 ## 下の帯と hover
 

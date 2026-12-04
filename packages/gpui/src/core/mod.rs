@@ -10,5 +10,6 @@ pub(crate) mod markdown;
 pub mod rules;
 pub mod schemes;
 pub mod syntax;
+pub mod textarea;
 pub mod theme;
 pub mod tracking;

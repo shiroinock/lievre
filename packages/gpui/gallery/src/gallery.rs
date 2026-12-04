@@ -23,6 +23,7 @@ use lievre_gpui::ui::split::{Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::status_bar::{KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
+use lievre_gpui::ui::textarea::Textarea;
 use lievre_gpui::ui::tracked::Tracked;
 use lievre_gpui::ui::unified::{UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
@@ -191,10 +192,11 @@ pub struct Gallery {
     segment: [usize; 2],
     file: usize,
     trusted: bool,
+    textareas: Vec<Entity<Textarea>>,
 }
 
 impl Gallery {
-    pub fn new(page: Page, cx: &mut Context<Self>) -> Self {
+    pub fn new(page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut gallery = Self {
             page,
             samples: Vec::new(),
@@ -211,9 +213,11 @@ impl Gallery {
             segment: [1, 0],
             file: 0,
             trusted: false,
+            textareas: Vec::new(),
         };
         match page {
-            Page::Components | Page::Popover => {}
+            Page::Components => gallery.open_textareas(window, cx),
+            Page::Popover => {}
             Page::Diff => {
                 gallery.open_samples(cx);
                 gallery.open_short_hunks(cx);
@@ -223,6 +227,32 @@ impl Gallery {
             Page::Split => gallery.open_long(Layout::Split, cx),
         }
         gallery
+    }
+
+    fn open_textareas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        const JAPANESE: &str = "「行頭と行末の禁則」を試す。絵文字も入力できる。🐇\n次の行。\n欄の内側をスクロールできる。";
+        self.textareas = [
+            ("空のメモ", "", "", 1, false),
+            ("コメント", "ここにコメントを書く", "", 1, false),
+            ("複数行のコメント", "", "Line one\nLine two", 2, false),
+            ("日本語のコメント", "", JAPANESE, 2, false),
+            ("編集できないメモ", "", "保存済みのメモ", 1, true),
+        ]
+        .into_iter()
+        .map(|(label, placeholder, text, max, disabled)| {
+            let view = cx.new(|cx| {
+                Textarea::new(label, cx)
+                    .min_lines(1)
+                    .max_lines(max)
+                    .placeholder(placeholder)
+                    .disabled(disabled)
+            });
+            if !text.is_empty() {
+                view.update(cx, |area, cx| area.set_text(text, window, cx));
+            }
+            view
+        })
+        .collect();
     }
 
     /// The second hunk is marked as viewed, to show both band colors.
@@ -492,7 +522,20 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
                         .child(Badge::new("ruby-lsp ✓").tone(Tone::Success)),
                 ),
         )
-        .child(checks(cx));
+        .child(checks(cx))
+        .child(
+            panel("複数行の入力欄", cx).child(div().flex().gap(px(space::S4)).children(
+                gallery.textareas.chunks(3).map(|areas| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::S3))
+                        .children(areas.iter().cloned())
+                }),
+            )),
+        );
     let right = div()
         .flex()
         .flex_col()
