@@ -388,7 +388,7 @@ impl Textarea {
         window.focus(&self.focus, cx);
         window.request_virtual_keyboard();
         if self.buffer.marked_range().is_some() {
-                self.unmark_text(window, cx);
+            self.unmark_text(window, cx);
         }
         self.refresh_geometry(window, cx);
         let Some(geometry) = &self.geometry else {
