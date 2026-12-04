@@ -1247,7 +1247,7 @@ fn diff_block_textarea(bench: &mut Bench) {
         move |_: &mut Window, _: &mut App| {
             div()
                 .child(div().w(px(640.0)).h(px(6.0 * ROW)).child(view.clone()))
-                .child(div().id("after-diff").track_focus(&next).child("次の操作"))
+                .child(div().id("after-diff").track_focus(&next).font(sans(weight::REGULAR)).child("次の操作"))
                 .into_any_element()
         }
     };
