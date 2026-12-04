@@ -126,6 +126,7 @@ fn main() {
     gpui_platform::application().run(move |cx: &mut App| {
         lievre_gpui::ui::load_fonts(cx);
         lievre_gpui::ui::code_view::init(cx);
+        lievre_gpui::ui::textarea::init(cx);
         let mode = args.theme.resolve(is_dark(cx.window_appearance()));
         cx.set_global(LievreTheme(Theme::new(args.scheme, mode)));
         if args.report {
@@ -148,7 +149,7 @@ fn main() {
             },
             move |window, cx| {
                 follow_appearance(window, setting, cx);
-                cx.new(|cx| Gallery::new(page, cx))
+                cx.new(|cx| Gallery::new(page, window, cx))
             },
         )
         .expect("窓を開けない");
@@ -191,7 +192,9 @@ mod capture {
                 ..Default::default()
             };
             let handle = cx
-                .open_window(options, move |_, cx| cx.new(|cx| Gallery::new(page, cx)))
+                .open_window(options, move |window, cx| {
+                    cx.new(|cx| Gallery::new(page, window, cx))
+                })
                 .expect("窓を開けない");
             for scheme in SCHEMES {
                 for mode in [Mode::Paper, Mode::Ink] {
@@ -257,7 +260,7 @@ mod capture {
         let handle = cx
             .open_window(options, |window, cx| {
                 crate::follow_appearance(window, ThemeSetting::System, cx);
-                cx.new(|cx| Gallery::new(Page::Components, cx))
+                cx.new(|cx| Gallery::new(Page::Components, window, cx))
             })
             .expect("窓を開けない");
         let any: gpui::AnyWindowHandle = handle.into();

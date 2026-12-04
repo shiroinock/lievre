@@ -14,6 +14,7 @@ pub mod split;
 pub mod status_bar;
 pub mod tabs;
 pub mod text;
+pub mod textarea;
 pub mod tracked;
 pub mod unified;
 

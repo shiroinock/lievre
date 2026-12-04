@@ -20,9 +20,9 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, Font, IntoElement, ParentElement, Render,
-    SharedString, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext, Window, div,
-    prelude::FluentBuilder, px, size,
+    AnyElement, App, AppContext, Bounds, Context, Entity, EntityInputHandler, Focusable, Font,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, TestAppContext,
+    TestDispatcher, TextRun, VisualTestContext, Window, div, prelude::FluentBuilder, px, size,
 };
 use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
@@ -40,6 +40,7 @@ use lievre_gpui::ui::split::{self, Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::status_bar::{self, KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
+use lievre_gpui::ui::textarea::{self, Textarea, TextareaEvent};
 use lievre_gpui::ui::unified::{self, UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{LievreTheme, hsla, mono, sans, sans_palt};
 
@@ -2584,6 +2585,10 @@ fn main() -> ExitCode {
         status_bar(&mut bench, &mut rows);
         return report(&rows);
     }
+    if std::env::args().any(|arg| arg == "--textarea") {
+        textareas(&mut bench, &mut rows);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -2598,6 +2603,7 @@ fn main() -> ExitCode {
     diff_gutter(&mut bench, &mut rows);
     gutter_short_hunks(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
+    textareas(&mut bench, &mut rows);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -2608,6 +2614,208 @@ fn main() -> ExitCode {
     headings(&mut bench, &mut rows);
 
     report(&rows)
+}
+
+fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let line_height = line::body(text::MD);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let parent_actions = Rc::new(Cell::new(0));
+    let input = bench
+        .cx
+        .new(|cx| Textarea::new("本文", cx).min_lines(1).max_lines(2));
+    bench.cx.update(|_, cx| {
+        textarea::init(cx);
+        code_view::init(cx);
+        let events = events.clone();
+        cx.subscribe(&input, move |_, &event, _| events.borrow_mut().push(event))
+            .detach();
+    });
+    let draw = {
+        let input = input.clone();
+        let parent_actions = parent_actions.clone();
+        move |_: &mut Window, _: &mut App| {
+            let copy = parent_actions.clone();
+            let select_all = parent_actions.clone();
+            div()
+                .id("差分ビュー")
+                .key_context(code_view::CONTEXT)
+                .on_action(move |_: &code_view::Copy, _, _| copy.set(copy.get() + 1))
+                .on_action(move |_: &code_view::SelectAll, _, _| {
+                    select_all.set(select_all.get() + 1)
+                })
+                .w(px(120.0))
+                .child(input.clone())
+                .into_any_element()
+        }
+    };
+    bench.shoot(draw.clone());
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            area.focus_handle(cx).focus(window, cx);
+            area.replace_and_mark_text_in_range(None, "日本😀", Some(2..4), window, cx);
+            assert_eq!(area.marked_text_range(window, cx), Some(0..4));
+            assert!(area.text().is_empty());
+            assert_eq!(area.selected_range(), 0..0);
+            assert_eq!(
+                area.selected_text_range(false, window, cx).unwrap().range,
+                2..4
+            );
+            assert_eq!(
+                area.text_for_range(2..4, &mut None, window, cx).as_deref(),
+                Some("😀")
+            );
+            area.replace_and_mark_text_in_range(None, "にほん", Some(3..3), window, cx);
+        });
+    });
+    let marked = bench.shoot(draw.clone());
+    let frame = marked
+        .quads
+        .iter()
+        .find(|q| q.border == 1.0)
+        .expect("Textarea の枠");
+    let inside = inner(frame);
+    let underline = marked.lines.first().expect("変換中の下線");
+    let (descent, _) = bench.shape("日本", &sans(weight::REGULAR), text::MD);
+    let (top, bottom) = face(underline, descent, text::MD);
+    let mut placement = Row {
+        name: "Textarea 変換中文字".into(),
+        height: frame.bounds.size.height,
+        l: underline.left - inside.origin.x,
+        r: inside.origin.x + inside.size.width - underline.right,
+        t: top - inside.origin.y,
+        b: inside.origin.y + inside.size.height - bottom,
+        problems: Vec::new(),
+    };
+    center_rules(&mut placement, false, true);
+    if placement.height != line_height + 20.0 || (placement.l - 12.0).abs() > TOL_X {
+        placement
+            .problems
+            .push("1行の高さか左の余白が設計と違う".into());
+    }
+    rows.push(placement);
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-enter escape {command}-a {command}-c"));
+    assert!(events.borrow().is_empty(), "変換中に送信・取消しが出た");
+    assert_eq!(parent_actions.get(), 0);
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            area.replace_text_in_range(None, "日本語", window, cx);
+            assert_eq!(area.marked_text_range(window, cx), None);
+            assert_eq!(area.text(), "日本語");
+        });
+    });
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-a {command}-c"));
+    bench.cx.update(|_, cx| {
+        assert_eq!(input.read(cx).selected_range(), 0.."日本語".len());
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("日本語")
+        );
+    });
+    assert_eq!(parent_actions.get(), 0);
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-enter escape {command}-z"));
+    assert_eq!(
+        *events.borrow(),
+        [
+            TextareaEvent::Changed,
+            TextareaEvent::Submit,
+            TextareaEvent::Cancel,
+            TextareaEvent::Changed,
+        ]
+    );
+    assert!(
+        bench
+            .shoot(draw.clone())
+            .quads
+            .iter()
+            .any(|q| q.border == 2.0)
+    );
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            assert!(area.text().is_empty());
+            area.set_text(
+                "日本語の入力欄で横幅に合わせて折り返す。\n最後の行",
+                window,
+                cx,
+            );
+        });
+    });
+    // 末尾へ移動する set_text で欄が流れる。ホイールで先頭を表示し直す。
+    let overflow = bench.shoot(draw.clone());
+    let frame = overflow
+        .quads
+        .iter()
+        .find(|q| q.border == 1.0)
+        .expect("Textarea の枠");
+    assert_eq!(frame.bounds.size.height, line_height * 2.0 + 20.0);
+    let at = gpui::point(
+        px(frame.bounds.origin.x + 15.0),
+        px(frame.bounds.origin.y + 15.0),
+    );
+    let index_at = |bench: &mut Bench| {
+        bench.cx.update(|window, cx| {
+            input.update(cx, |area, cx| {
+                area.character_index_for_point(at, window, cx).unwrap()
+            })
+        })
+    };
+    let before = index_at(bench);
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(240.0))),
+        ..Default::default()
+    });
+    bench.cx.run_until_parked();
+    assert!(before > 0);
+    assert_eq!(index_at(bench), 0);
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            let range = 0..area.text().encode_utf16().count();
+            let fragments = area.selection_bounds_for_range(range, Bounds::default(), window, cx);
+            assert!(fragments.len() > 2, "折り返しで表示上の行が増えない");
+            assert_eq!(fragments[1].top() - fragments[0].top(), px(line_height));
+            let candidate = area
+                .bounds_for_range(0..1, Bounds::default(), window, cx)
+                .unwrap();
+            assert_eq!(candidate.origin, fragments[0].origin);
+        });
+    });
+
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| area.set_text("one two\nthree", window, cx));
+    });
+    bench.shoot(draw);
+    let modifiers = gpui::Modifiers::default();
+    let button = gpui::MouseButton::Left;
+    bench.cx.simulate_event(gpui::MouseDownEvent {
+        button,
+        position: at,
+        click_count: 2,
+        ..Default::default()
+    });
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).selected_range()),
+        0..3
+    );
+    let outside = at + gpui::point(px(60.0), px(line_height * 3.0));
+    bench.cx.simulate_mouse_move(outside, button, modifiers);
+    bench.cx.simulate_mouse_up(outside, button, modifiers);
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).selected_range()),
+        0..13
+    );
 }
 
 fn report(rows: &[Row]) -> ExitCode {
