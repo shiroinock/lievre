@@ -21,8 +21,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, EntityInputHandler, Focusable, Font,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, TestAppContext,
-    TestDispatcher, TextRun, VisualTestContext, Window, div, prelude::FluentBuilder, px, size,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext,
+    Window, div, prelude::FluentBuilder, px, size,
 };
 use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
@@ -32,7 +33,7 @@ use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GUTTER_TARGET, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
-use lievre_gpui::ui::diff::{GUTTER, ROW};
+use lievre_gpui::ui::diff::{Block, BlockSide, GUTTER, ROW};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::{self, Kbd};
 use lievre_gpui::ui::segmented::SegmentedControl;
@@ -756,6 +757,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
                 let view = cx.new(|cx| {
                     let mut v = SplitDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("コメントを書く", cx);
                     v.set_viewed(vec![false, true], cx);
                     v
                 });
@@ -767,6 +769,7 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
                 let view = cx.new(|cx| {
                     let mut v = UnifiedDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("コメントを書く", cx);
                     v.set_viewed(vec![false, true], cx);
                     v
                 });
@@ -776,6 +779,547 @@ fn diff_gutter(bench: &mut Bench, rows: &mut Vec<Row>) {
         });
         diff_gutter_of(bench, rows, what, view, &bands);
     }
+}
+
+/// 段を挟んでも差分の行と hunk の番号で操作する。クリックとキーは画面に描いた要素へ送る。
+fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let diff = samples::short_hunks();
+    let p = &SCHEMES[0].paper;
+    let colors = [
+        gpui::rgb(0x147ccc),
+        gpui::rgb(0xc95b2b),
+        gpui::rgb(0x248a52),
+        gpui::rgb(0x76539f),
+    ];
+    let copy = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+    let all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    bench.cx.update(|_, cx| code_view::init(cx));
+    for (what, side_by_side) in [("1列", false), ("左右", true)] {
+        let painted = Rc::new(RefCell::new(Vec::new()));
+        let activated = Rc::new(Cell::new(0));
+        let input_keys = Rc::new(RefCell::new(Vec::new()));
+        let comments = Rc::new(RefCell::new(Vec::new()));
+        let pressed = Rc::new(RefCell::new(Vec::new()));
+        let hovered = Rc::new(RefCell::new(Vec::new()));
+        let focus = bench.cx.update(|_, cx| cx.focus_handle().tab_stop(true));
+        let heights = [16.0, 49.0, 24.0, 30.0];
+        let anchors = [0, 2, 2, diff.rows.len() - 1];
+        let sides = [
+            BlockSide::Left,
+            BlockSide::Right,
+            BlockSide::Both,
+            BlockSide::Left,
+        ];
+        let blocks = (0..heights.len())
+            .map(|i| {
+                let (painted, activated, input_keys, focus) = (
+                    painted.clone(),
+                    activated.clone(),
+                    input_keys.clone(),
+                    focus.clone(),
+                );
+                Block {
+                    after: anchors[i],
+                    id: ("test-block", i).into(),
+                    height: heights[i],
+                    side: sides[i],
+                    render: Rc::new(move |_, _| {
+                        painted.borrow_mut().push(i);
+                        let element = div().size_full().bg(colors[i]);
+                        if i == 1 {
+                            let (activated, input_keys) = (activated.clone(), input_keys.clone());
+                            element
+                                .id("block-input")
+                                .track_focus(&focus)
+                                .on_click(move |_, _, _| activated.set(activated.get() + 1))
+                                .on_key_down(move |event, _, _| {
+                                    input_keys.borrow_mut().push(event.keystroke.key.clone());
+                                })
+                                .into_any_element()
+                        } else {
+                            element.into_any_element()
+                        }
+                    }),
+                }
+            })
+            .collect();
+
+        // 2種類のイベントを同じ測り方で比べる。
+        macro_rules! view {
+            ($ty:ident, $event:ident, $cx:ident) => {{
+                let view = $cx.new(|cx| {
+                    let mut view = $ty::new(diff.clone(), cx);
+                    view.show_hunks(true, cx);
+                    view.set_blocks(blocks, cx);
+                    view
+                });
+                let (comments, pressed, hovered) =
+                    (comments.clone(), pressed.clone(), hovered.clone());
+                $cx.subscribe(&view, move |_, event, _| match event {
+                    $event::Comment { hunk } => comments.borrow_mut().push(*hunk),
+                    $event::Pressed {
+                        position, old, new, ..
+                    } => pressed.borrow_mut().push((position.line, *old, *new)),
+                    $event::Hovered {
+                        position, old, new, ..
+                    } => hovered.borrow_mut().push((position.line, *old, *new)),
+                    _ => {}
+                })
+                .detach();
+                let diff_view = view.read($cx);
+                let scroll = diff_view.scroll.clone();
+                let (count, display) = (diff_view.row_count(), diff_view.display_row_count());
+                let row = view.clone();
+                let scroll_to: Box<dyn Fn(&mut App, usize)> =
+                    Box::new(move |cx, i| row.update(cx, |v, cx| v.scroll_to_line(i, cx)));
+                let label = view.clone();
+                let set_label: Box<dyn Fn(&mut App, &'static str)> = Box::new(move |cx, name| {
+                    label.update(cx, |v, cx| v.set_comment_label(name, cx))
+                });
+                let selection = view.clone();
+                let selected: Box<dyn Fn(&App) -> Option<String>> =
+                    Box::new(move |cx| selection.read(cx).selected_text());
+                (
+                    view.into(),
+                    scroll,
+                    count,
+                    display,
+                    scroll_to,
+                    set_label,
+                    selected,
+                )
+            }};
+        }
+        let (view, scroll, count, display, scroll_to, set_label, selected): (
+            gpui::AnyView,
+            _,
+            _,
+            _,
+            Box<dyn Fn(&mut App, usize)>,
+            Box<dyn Fn(&mut App, &'static str)>,
+            Box<dyn Fn(&App) -> Option<String>>,
+        ) = bench.cx.update(|_, cx| {
+            if side_by_side {
+                view!(SplitDiff, SplitDiffEvent, cx)
+            } else {
+                view!(UnifiedDiff, UnifiedDiffEvent, cx)
+            }
+        });
+        assert_eq!(display, count + 7);
+        let draw = |height: f32| {
+            let view = view.clone();
+            move |_: &mut Window, _: &mut App| {
+                div()
+                    .w(px(640.))
+                    .h(px(height + 2.))
+                    .child(view.clone())
+                    .into_any_element()
+            }
+        };
+        let height = display as f32 * ROW;
+        let shot = bench.shoot(draw(height));
+        let list = inner(&largest(&shot.quads).expect("差分の枠"));
+        let y = |row: usize| list.origin.y + row as f32 * ROW;
+        let left = list.origin.x + GUTTER;
+        let right = list.origin.x + split::column_left(list.size.width, true, Side::Right);
+        let divider = right - split::DIVIDER;
+        let end = list.origin.x + list.size.width;
+        let block_rows = [1, 4, 7, display - 2];
+        let block_bounds = |i| Bounds {
+            origin: gpui::point(
+                if side_by_side && i == 1 { right } else { left },
+                y(block_rows[i]),
+            ),
+            size: size(
+                if !side_by_side || i == 2 {
+                    end - left
+                } else if i == 1 {
+                    end - right
+                } else {
+                    divider - left
+                },
+                heights[i],
+            ),
+        };
+        for (i, color) in colors.iter().enumerate() {
+            let expected = block_bounds(i);
+            assert!(
+                shot.quads
+                    .iter()
+                    .any(|q| q.color == Some((*color).into()) && q.bounds == expected),
+                "{what} 段 {i} の範囲 {expected:?} を描いていない"
+            );
+        }
+        let has_ground = |x, top, width, height, color| {
+            shot.quads.iter().any(|q| {
+                q.color == Some(color)
+                    && q.bounds == Bounds::new(gpui::point(x, top), size(width, height))
+            })
+        };
+        for i in 4..8 {
+            assert!(has_ground(
+                list.origin.x,
+                y(i),
+                GUTTER,
+                ROW,
+                hsla(p.surface_sunken)
+            ));
+        }
+        assert!(!has_ground(
+            list.origin.x,
+            y(1),
+            GUTTER,
+            ROW,
+            hsla(p.surface_sunken)
+        ));
+        if side_by_side {
+            for (row, height) in [(0, ROW), (1, ROW), (4, 3.0 * ROW), (display - 2, 2.0 * ROW)] {
+                assert!(
+                    has_ground(divider, y(row), split::DIVIDER, height, hsla(p.border)),
+                    "左右の行 {row} の区切り線がそろわない"
+                );
+            }
+            assert!(!has_ground(
+                divider,
+                y(7),
+                split::DIVIDER,
+                ROW,
+                hsla(p.border)
+            ));
+            assert!(has_ground(
+                left,
+                y(4),
+                divider - left,
+                3.0 * ROW,
+                hsla(p.diff_filler)
+            ));
+            assert!(has_ground(
+                right,
+                y(1),
+                end - right,
+                ROW,
+                hsla(p.diff_filler)
+            ));
+        }
+
+        let has_plus = |shot: &Shot| {
+            shot.lines.iter().any(|line| {
+                line.left >= list.origin.x + GUTTER_TARGET
+                    && line.right <= left
+                    && line.underline > y(3)
+                    && line.underline < y(4)
+            })
+        };
+        assert!(!has_plus(&shot), "{what} 名前を設定していない + が出た");
+        bench.cx.update(|_, cx| set_label(cx, "   "));
+        assert!(
+            !has_plus(&bench.shoot(draw(height))),
+            "{what} 空白の名前で + が出た"
+        );
+        bench.cx.update(|_, cx| set_label(cx, "スレッドを書く"));
+        assert!(has_plus(&bench.shoot(draw(height))));
+
+        let none = gpui::Modifiers::default();
+        let at = |x, top| gpui::point(px(x), px(top + ROW / 2.0));
+        let code = at(if side_by_side { right } else { left } + 110.0, y(9));
+        bench.cx.simulate_mouse_move(code, None, none);
+        assert_eq!(
+            &*hovered.borrow(),
+            &[(4, diff.rows[4].old, diff.rows[4].new)]
+        );
+        bench.cx.simulate_click(code, none);
+        assert_eq!(
+            &*pressed.borrow(),
+            &[(4, diff.rows[4].old, diff.rows[4].new)]
+        );
+
+        // Tab はチェック、+、段の入力、次のチェックの順。Shift+Tab では逆に戻る。
+        for (key, gutter_target) in [
+            ("tab", Some((3, 0.0))),
+            ("tab", Some((3, GUTTER_TARGET))),
+            ("tab", None),
+            ("tab", Some((10, 0.0))),
+            ("shift-tab", None),
+            ("shift-tab", Some((3, GUTTER_TARGET))),
+        ] {
+            bench.cx.simulate_keystrokes(key);
+            let shot = bench.shoot(draw(height));
+            let Some((row, x)) = gutter_target else {
+                assert!(
+                    bench.cx.update(|window, _| focus.is_focused(window)),
+                    "{what} {key} で段に移らない"
+                );
+                continue;
+            };
+            let focus_box = Bounds::new(
+                gpui::point(list.origin.x + x, y(row)),
+                size(GUTTER_TARGET, GUTTER_TARGET),
+            );
+            assert!(
+                shot.quads
+                    .iter()
+                    .any(|q| q.border == 2.0 && q.bounds == focus_box),
+                "{what} {key} の輪郭が {focus_box:?} に無い"
+            );
+        }
+        let activate = |bench: &mut Bench, key| {
+            bench.cx.simulate_keystrokes(key);
+            bench.cx.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+            });
+        };
+        activate(bench, "space");
+        bench.cx.simulate_keystrokes("tab tab tab");
+        activate(bench, "enter");
+        bench
+            .cx
+            .simulate_click(at(list.origin.x + 1.5 * GUTTER_TARGET, y(11)), none);
+        assert_eq!(&*comments.borrow(), &[0, 1, 2]);
+        assert_eq!(pressed.borrow().len(), 1, "{what} 溝の + が行を押した");
+
+        // + にフォーカスしたままでも差分を全選択して写せる。
+        bench.cx.simulate_keystrokes(all);
+        bench.cx.simulate_keystrokes(copy);
+        let want = diff
+            .rows
+            .iter()
+            .filter(|r| !side_by_side || r.new.is_some())
+            .map(|r| r.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(bench.cx.update(|_, cx| selected(cx)), Some(want.clone()));
+        let clipboard = |bench: &mut Bench| {
+            bench
+                .cx
+                .update(|_, cx| cx.read_from_clipboard())
+                .and_then(|item| item.text())
+        };
+        assert_eq!(clipboard(bench), Some(want.clone()));
+        let input = block_bounds(1).origin;
+        bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
+        assert!(bench.cx.update(|window, _| focus.is_focused(window)));
+        assert_eq!(activated.get(), 1);
+        assert_eq!(pressed.borrow().len(), 1, "{what} 段が行を押した");
+        input_keys.borrow_mut().clear();
+        bench.cx.update(|_, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("段の選択".to_string()))
+        });
+        bench.cx.simulate_keystrokes(all);
+        bench.cx.simulate_keystrokes(copy);
+        assert_eq!(&*input_keys.borrow(), &["a", "c"]);
+        assert_eq!(clipboard(bench).as_deref(), Some("段の選択"));
+        assert_eq!(bench.cx.update(|_, cx| selected(cx)), Some(want.clone()));
+
+        if side_by_side {
+            bench
+                .cx
+                .simulate_click(at(list.origin.x + 12.0, y(5)), none);
+            assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+            bench.cx.simulate_keystrokes(copy);
+            assert_eq!(clipboard(bench), Some(want.clone()));
+            bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
+        }
+        // 末尾の空きは段のフォーカスを差分へ戻す。空きを押すだけでは選択を変えない。
+        bench.shoot(draw(height + ROW));
+        bench.cx.simulate_click(at(left + 16.0, y(display)), none);
+        assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_keystrokes(copy);
+        assert_eq!(clipboard(bench), Some(want.clone()));
+        assert_eq!(pressed.borrow().len(), 1);
+        bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
+        assert!(bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_click(at(list.origin.x - 0.5, y(9)), none);
+        assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_keystrokes(copy);
+        assert_eq!(clipboard(bench), Some(want));
+        assert_eq!(pressed.borrow().len(), 1);
+
+        let edge = if side_by_side { right } else { left };
+        bench
+            .cx
+            .simulate_mouse_down(at(edge + 3.0, y(3)), gpui::MouseButton::Left, none);
+        bench
+            .cx
+            .simulate_mouse_move(at(input.x + 16.0, input.y), gpui::MouseButton::Left, none);
+        assert_eq!(bench.cx.update(|_, cx| selected(cx)), None);
+        bench
+            .cx
+            .simulate_mouse_move(at(end - 10.0, y(8)), gpui::MouseButton::Left, none);
+        bench
+            .cx
+            .simulate_mouse_up(at(end - 10.0, y(8)), gpui::MouseButton::Left, none);
+        let want = diff.rows[2..=3]
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(bench.cx.update(|_, cx| selected(cx)), Some(want));
+
+        // 段の途中まで流しても中身の位置は内容座標で決まり、hunk の操作は上端に貼りつく。
+        let handle = scroll.0.borrow().base_handle.clone();
+        handle.set_offset(gpui::point(px(0.0), px(-5.0 * ROW)));
+        painted.borrow_mut().clear();
+        let scrolled = bench.shoot(draw(2.0 * ROW));
+        assert_eq!(&*painted.borrow(), &[1], "{what} 画面の外の段を描いた");
+        assert!(
+            scrolled
+                .quads
+                .iter()
+                .any(|q| q.bounds.size == size(16.0, 16.0)
+                    && q.bounds.origin == gpui::point(list.origin.x + 4.0, list.origin.y + 4.0)),
+            "{what} 段の上でチェックが上端に貼りつかない"
+        );
+        bench.cx.simulate_event(gpui::ScrollEvent {
+            position: at(input.x + 16.0, y(0)),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-ROW))),
+            ..Default::default()
+        });
+        bench.shoot(draw(2.0 * ROW));
+        assert_eq!(
+            f32::from(handle.offset().y),
+            -6.0 * ROW,
+            "{what} 段の上で流れない"
+        );
+        handle.set_offset(gpui::point(px(0.0), px(-7.0 * ROW - 3.0)));
+        let scrolled = bench.shoot(draw(2.0 * ROW));
+        assert!(
+            scrolled
+                .quads
+                .iter()
+                .any(|q| q.bounds.size == size(16.0, 16.0)
+                    && q.bounds.origin == gpui::point(list.origin.x + 4.0, list.origin.y + 1.0)),
+            "{what} 段を含む hunk の下端でチェックが押し上がらない"
+        );
+        bench.cx.update(|_, cx| scroll_to(cx, 3));
+        bench.shoot(draw(2.0 * ROW));
+        assert_eq!(
+            f32::from(handle.offset().y),
+            -8.0 * ROW,
+            "{what} 段を挟んだ行へ送れない"
+        );
+
+        rows.push(Row {
+            name: format!("差分の段 {what} 配置・スクロール・操作"),
+            height: ROW,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems: Vec::new(),
+        });
+    }
+}
+
+fn diff_block_textarea(bench: &mut Bench) {
+    let (view, block, input, next) = bench.cx.update(|_, cx| {
+        textarea::init(cx);
+        let input = cx.new(|cx| Textarea::new("コメント", cx).min_lines(1).max_lines(1));
+        let block = {
+            let input = input.clone();
+            move |height| Block {
+                after: 0,
+                id: "textarea".into(),
+                height,
+                side: BlockSide::Both,
+                render: Rc::new({
+                    let input = input.clone();
+                    move |_, _| input.clone().into_any_element()
+                }),
+            }
+        };
+        let view = cx.new(|cx| {
+            let mut view = UnifiedDiff::new(samples::short_hunks(), cx);
+            view.set_blocks(vec![block(2.0 * ROW)], cx);
+            view
+        });
+        (view, block, input, cx.focus_handle().tab_stop(true))
+    });
+    let draw = {
+        let (view, next) = (view.clone(), next.clone());
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .child(div().w(px(640.0)).h(px(6.0 * ROW)).child(view.clone()))
+                .child(div().id("after-diff").track_focus(&next).font(sans(weight::REGULAR)).child("次の操作"))
+                .into_any_element()
+        }
+    };
+    let focus = bench.cx.update(|_, cx| input.focus_handle(cx));
+    bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|window, cx| view.focus_handle(cx).focus(window, cx));
+    bench.cx.simulate_keystrokes("tab");
+    assert!(bench.cx.update(|window, _| focus.is_focused(window)));
+    bench.cx.simulate_keystrokes("a");
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "a"
+    );
+
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.scroll_to_line(7, cx)));
+    bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.set_blocks(vec![block(3.0 * ROW)], cx)));
+    let shot = bench.shoot(draw.clone());
+    assert!(
+        bench
+            .cx
+            .update(|window, _| focus.is_focused(window) && focus.is_rendered(window))
+    );
+    assert_eq!(
+        shot.quads.iter().filter(|q| q.border == 1.0).count(),
+        1,
+        "画面の外の入力欄を描いた"
+    );
+    bench.cx.simulate_keystrokes("b");
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "ab"
+    );
+    let keys = if cfg!(target_os = "macos") {
+        "cmd-a cmd-c"
+    } else {
+        "ctrl-a ctrl-c"
+    };
+    bench.cx.simulate_keystrokes(keys);
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).selected_range()),
+        0..2
+    );
+    assert_eq!(
+        bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+            .as_deref(),
+        Some("ab")
+    );
+    bench.cx.simulate_keystrokes("tab");
+    bench.shoot(draw.clone());
+    assert!(
+        bench.cx.update(|window, _| next.is_focused(window)),
+        "溝のない差分の段から Tab で出られない"
+    );
+    assert!(!bench.cx.update(|window, _| focus.is_rendered(window)));
+
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.scroll_to_line(0, cx)));
+    bench.shoot(draw);
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "ab"
+    );
 }
 
 fn diff_gutter_of(
@@ -863,6 +1407,7 @@ fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
                 let view = cx.new(|cx| {
                     let mut v = SplitDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("コメントを書く", cx);
                     v
                 });
                 let v = view.read(cx);
@@ -874,6 +1419,7 @@ fn gutter_short_hunks(bench: &mut Bench, rows: &mut Vec<Row>) {
                 let view = cx.new(|cx| {
                     let mut v = UnifiedDiff::new(diff.clone(), cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("コメントを書く", cx);
                     v
                 });
                 let scroll = view.read(cx).scroll.clone();
@@ -2603,6 +3149,8 @@ fn main() -> ExitCode {
     segmented_controls(&mut bench, &mut rows);
     diff_gutter(&mut bench, &mut rows);
     gutter_short_hunks(&mut bench, &mut rows);
+    diff_blocks(&mut bench, &mut rows);
+    diff_block_textarea(&mut bench);
     checkboxes(&mut bench, &mut rows);
     textareas(&mut bench, &mut rows);
     textarea_editing_regressions(&mut bench);

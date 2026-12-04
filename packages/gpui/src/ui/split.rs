@@ -14,19 +14,20 @@
 //! and `row_of_old` find a line's row). The keys (copy, select all) are CodeView's: call
 //! [`super::code_view::init`] once at startup.
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     App, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, ScrollStrategy, Styled, TextLayout, UniformListScrollHandle, Window, div,
-    prelude::FluentBuilder, px, uniform_list,
+    Point, Render, ScrollStrategy, SharedString, Styled, TextLayout, UniformListScrollHandle,
+    Window, div, prelude::FluentBuilder, px, uniform_list,
 };
 
 use super::code_view::{Copy, NUMBER_GAP, SelectAll, position_in, shown_selection};
 use super::diff::{
-    GUTTER, ROW, SIGN, Sheet, band_cell, code_cell, frame, number_cell, number_width, row_ground,
-    sign_cell,
+    BlockLayer, Blocks, GUTTER, ROW, SIGN, Sheet, band_cell, code_cell, frame, number_cell,
+    number_width, row_ground, selection_keys, sign_cell, split_columns,
 };
 use super::{ActiveTheme, hover, hsla};
 use crate::core::code::{Position, Selection, Tabs};
@@ -35,8 +36,7 @@ use crate::core::syntax::{Span, Syntax};
 
 pub use crate::core::diff::Side;
 
-/// The width of the line between the two columns.
-pub const DIVIDER: f32 = 1.0;
+pub use super::diff::{Block, BlockSide, DIVIDER};
 
 /// What SplitDiff tells its owner.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +64,8 @@ pub enum SplitDiffEvent {
     HoverEnded,
     /// The "viewed" checkbox of `hunk` was set to `viewed` (only with the hunk gutter shown).
     Viewed { hunk: usize, viewed: bool },
+    /// The comment button of this hunk was activated.
+    Comment { hunk: usize },
 }
 
 /// The rows of the view, made once for a diff.
@@ -81,6 +83,7 @@ struct Pairs {
 pub struct SplitDiff {
     sheet: Sheet,
     pairs: Arc<Pairs>,
+    blocks: Rc<Blocks>,
     /// The selection and the column it is in.
     selection: Option<(Side, Selection)>,
     /// The column the held pointer is selecting in.
@@ -108,6 +111,7 @@ impl SplitDiff {
         let mut view = Self {
             sheet: Sheet::default(),
             pairs: Arc::default(),
+            blocks: Rc::new(Blocks::new(Vec::new(), 0, Some)),
             selection: None,
             selecting: None,
             hovered: None,
@@ -119,7 +123,7 @@ impl SplitDiff {
         view
     }
 
-    /// Replaces the diff (the selection, the colors and the "viewed" marks are dropped).
+    /// Replaces the diff (the blocks, selection, colors and "viewed" marks are dropped).
     pub fn set_diff(&mut self, diff: FileDiff, cx: &mut Context<Self>) {
         self.hover(None, Point::default(), cx);
         let (rows, bands) = diff::split(&diff);
@@ -132,6 +136,7 @@ impl SplitDiff {
             at,
             emphasis: self.sheet.shown_emphasis(emphasis),
         });
+        self.blocks = Rc::new(Blocks::new(Vec::new(), self.row_count(), Some));
         self.selection = None;
         self.selecting = None;
         self.from_filler = None;
@@ -165,9 +170,32 @@ impl SplitDiff {
     }
 
     /// Shows or hides the hunk gutter (L2): one band, left of the left column, beside each hunk's
-    /// rows in both columns, with the "viewed" checkbox and "+" at its top.
+    /// rows in both columns, with the "viewed" checkbox and, if named with
+    /// [`Self::set_comment_label`], a "+" at its top.
     pub fn show_hunks(&mut self, show: bool, cx: &mut Context<Self>) {
         self.sheet.hunks = show;
+        cx.notify();
+    }
+
+    /// Sets the accessible name and tooltip of the gutter's comment buttons.
+    /// The buttons are hidden until a non-blank name is set.
+    pub fn set_comment_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.sheet.set_comment_label(label);
+        cx.notify();
+    }
+
+    /// Replaces the blocks. Anchors are indices into `FileDiff::rows`, and blocks after the
+    /// same pair (including anchors on different sides) stay in the caller's order. Heights
+    /// are measured in pixels by the caller, then rounded up to whole rows in the list.
+    /// Invalid anchors and non-positive or non-finite heights are ignored.
+    /// A block that contains focus stays mounted when it scrolls out of view.
+    pub fn set_blocks(&mut self, blocks: Vec<Block>, cx: &mut Context<Self>) {
+        self.blocks = Rc::new(
+            Blocks::new(blocks, self.row_count(), |row| {
+                self.pairs.at.get(row).copied()
+            })
+            .keep_focus(&self.blocks),
+        );
         cx.notify();
     }
 
@@ -187,9 +215,14 @@ impl SplitDiff {
         &self.sheet.diff
     }
 
-    /// The number of rows drawn (pairs of lines; at most the diff's rows).
+    /// The number of pairs of diff lines, excluding blocks.
     pub fn row_count(&self) -> usize {
         self.pairs.rows.len()
+    }
+
+    /// The number of uniform list rows, including the rows reserved for blocks.
+    pub fn display_row_count(&self) -> usize {
+        self.blocks.rows.count()
     }
 
     /// The rows drawn: the diff's row in each column.
@@ -197,7 +230,7 @@ impl SplitDiff {
         &self.pairs.rows
     }
 
-    /// The drawn rows of `hunk`'s band.
+    /// The paired rows of `hunk`'s band, excluding blocks.
     pub fn band(&self, hunk: usize) -> Range<usize> {
         self.pairs.bands[hunk].clone()
     }
@@ -227,7 +260,8 @@ impl SplitDiff {
     pub fn scroll_to_line(&self, row: usize, cx: &mut Context<Self>) {
         let last = self.pairs.at.len().saturating_sub(1);
         let at = self.pairs.at.get(row.min(last)).copied().unwrap_or(0);
-        self.scroll.scroll_to_item_strict(at, ScrollStrategy::Top);
+        self.scroll
+            .scroll_to_item_strict(self.blocks.rows.display(at), ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -399,7 +433,7 @@ fn split_row(
     let number = number_width(sheet.digits);
     let mut drawn: [Drawn; 2] = [None, None];
     let [left, right] = Side::BOTH.map(|side| {
-        let cell = div().flex_1().min_w_0().flex().h_full().overflow_hidden();
+        let cell = div().flex();
         let line = row.row(side);
         let cell = match line {
             // No line on this side: the filler, with no number and no text.
@@ -468,9 +502,7 @@ fn split_row(
         .when(sheet.hunks, |el| {
             el.child(band_cell(p, row.hunk, &sheet.viewed))
         })
-        .child(left)
-        .child(div().flex_none().w(px(DIVIDER)).h_full().bg(hsla(p.border)))
-        .child(right)
+        .child(split_columns(p, left, right))
 }
 
 impl Render for SplitDiff {
@@ -479,37 +511,62 @@ impl Render for SplitDiff {
         let view = cx.entity();
         let sheet = self.sheet.clone();
         let pairs = self.pairs.clone();
+        let blocks = self.blocks.clone();
         let selection = self.selection;
         let targets = hover::Targets::new();
         let listener = targets.listener(view.clone(), Self::hover);
-        let list = uniform_list("split-lines", self.row_count(), move |range, _, _| {
-            range
-                .map(|at| split_row(&view, &sheet, &pairs, &p, selection, at, &targets))
-                .collect::<Vec<_>>()
-        })
+        let list = uniform_list(
+            "split-lines",
+            self.display_row_count(),
+            move |range, _, _| {
+                range
+                    .map(|at| match blocks.rows.line(at) {
+                        Some(line) => {
+                            split_row(&view, &sheet, &pairs, &p, selection, line, &targets)
+                                .into_any_element()
+                        }
+                        None => blocks.spacer(at, &p, &sheet),
+                    })
+                    .collect::<Vec<_>>()
+            },
+        )
         .when(self.sheet.hunks, |list| {
             let bands = &self.pairs.bands;
             list.with_decoration(self.sheet.gutter(
-                |h| bands[h].clone(),
+                |h| self.blocks.rows.band(bands[h].clone()),
                 cx.entity().downgrade(),
                 Self::mark,
+                |hunk| SplitDiffEvent::Comment { hunk },
             ))
+        })
+        .when(self.display_row_count() != self.row_count(), |list| {
+            list.with_decoration(BlockLayer {
+                blocks: self.blocks.clone(),
+                hunks: self.sheet.hunks,
+                split: true,
+            })
         })
         .track_scroll(&self.scroll)
         .size_full();
-        frame(&p, "split-diff", &self.focus)
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::select_all))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.release()),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.release()),
-            )
-            .child(listener)
-            .child(list)
+        frame(
+            &p,
+            "split-diff",
+            &self.focus,
+            self.sheet.hunks || self.display_row_count() != self.row_count(),
+        )
+        .on_action(cx.listener(Self::copy))
+        .on_action(cx.listener(Self::select_all))
+        .child(selection_keys(&self.focus))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| this.release()),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| this.release()),
+        )
+        .child(listener)
+        .child(list)
     }
 }
 

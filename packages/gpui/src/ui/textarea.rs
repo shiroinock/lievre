@@ -207,7 +207,7 @@ impl Textarea {
             min_lines: 4,
             max_lines: 12,
             disabled: false,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             buffer: Buffer::default(),
             scroll: Pixels::ZERO,
             reveal_caret: false,
@@ -576,7 +576,6 @@ impl Render for Textarea {
                     .aria_value(self.text().to_owned())
                     .aria_placeholder(self.placeholder.clone())
                     .track_focus(&self.focus)
-                    .tab_stop(true)
                     .focus_visible(move |s| s.border_color(focus))
                     .key_context(CONTEXT)
                     .cursor_text()

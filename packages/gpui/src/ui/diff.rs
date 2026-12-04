@@ -2,26 +2,204 @@
 //! [`super::split::SplitDiff`] keep the same data about a [`FileDiff`] (the drawn text, the syntax
 //! colors, the "viewed" marks), draw a line from the same cells, and lay the same hunk gutter with
 //! its sticky checkbox and "+" over the list.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    StyledText, UniformListDecoration, WeakEntity, Window, div, px,
+    AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, StyledText, UniformListDecoration, WeakEntity, Window, div, prelude::FluentBuilder, px,
 };
 
-use super::checkbox::{GUTTER_TARGET, GutterCheckbox};
+use super::checkbox::{GUTTER_TARGET, GutterCheckbox, Tip};
 use super::code_view::{CONTEXT, NUMBER_GAP, highlights};
 use super::{ActiveTheme, hsla, mono, sans};
 use crate::core::code::Tabs;
 use crate::core::diff::{FileDiff, Kind, Row, Side};
+use crate::core::diff_blocks::{BlockRows, DisplayRows};
 use crate::core::line;
 use crate::core::syntax::Span;
 use crate::tokens::{Palette, radius, text, weight};
 
 pub use super::code_view::{CELL, ROW};
+
+/// The width of the line between the two split columns.
+pub const DIVIDER: f32 = 1.0;
+
+/// The column a block occupies in SplitDiff. UnifiedDiff uses the full width after the gutter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlockSide {
+    Left,
+    Right,
+    #[default]
+    Both,
+}
+
+/// Produces a block's contents while any of its rows is visible or it contains focus.
+pub type BlockRender = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+/// Content inserted after a row of a diff.
+pub struct Block {
+    /// A zero-based index into `FileDiff::rows`.
+    pub after: usize,
+    /// A unique, stable element ID among this view's blocks.
+    pub id: ElementId,
+    /// Height in pixels, measured by the caller. The list reserves whole rows for it.
+    pub height: f32,
+    /// The column occupied in SplitDiff.
+    pub side: BlockSide,
+    /// Builds the contents of the block.
+    pub render: BlockRender,
+}
+
+/// The same column widths for text rows, block backgrounds and block contents.
+pub(crate) fn split_columns(p: &Palette, left: Div, right: Div) -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .child(left.flex_1().min_w_0().h_full().overflow_hidden())
+        .child(div().flex_none().w(px(DIVIDER)).h_full().bg(hsla(p.border)))
+        .child(right.flex_1().min_w_0().h_full().overflow_hidden())
+}
+
+pub(crate) struct Blocks {
+    pub rows: DisplayRows,
+    blocks: Vec<Block>,
+    // Keep handles for the blocks drawn in the last frame, including an off-screen focused block.
+    focus: Rc<RefCell<HashMap<ElementId, FocusHandle>>>,
+}
+
+impl Blocks {
+    pub fn new(
+        blocks: Vec<Block>,
+        line_count: usize,
+        line_of: impl Fn(usize) -> Option<usize>,
+    ) -> Self {
+        let rows = DisplayRows::new(
+            line_count,
+            ROW,
+            blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, block)| Some((i, line_of(block.after)?, block.height))),
+        );
+        Self {
+            rows,
+            blocks,
+            focus: Rc::default(),
+        }
+    }
+
+    pub fn keep_focus(mut self, previous: &Self) -> Self {
+        self.focus = previous.focus.clone();
+        self
+    }
+
+    pub fn spacer(&self, at: usize, p: &Palette, sheet: &Sheet) -> AnyElement {
+        div()
+            .flex()
+            .w_full()
+            .h(px(ROW))
+            .when(sheet.hunks, |row| {
+                let block = &self.blocks[self.rows.block(at).expect("block spacer")];
+                let hunk = sheet.diff.rows[block.after].hunk;
+                row.child(band_cell(p, hunk, &sheet.viewed))
+            })
+            .into_any_element()
+    }
+}
+
+pub(crate) struct BlockLayer {
+    pub blocks: Rc<Blocks>,
+    pub hunks: bool,
+    pub split: bool,
+}
+
+impl UniformListDecoration for BlockLayer {
+    fn compute(
+        &self,
+        visible: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _: Point<Pixels>,
+        item_height: Pixels,
+        count: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let p = *cx.palette();
+        let lead = if self.hunks { px(GUTTER) } else { px(0.0) };
+        let h = f32::from(item_height);
+        let mut previous = self.blocks.focus.borrow_mut();
+        let visible = self.blocks.rows.visible_blocks(visible);
+        let id = |slot: &BlockRows| &self.blocks.blocks[slot.block].id;
+        let focused = previous
+            .iter()
+            .find(|(_, handle)| handle.contains_focused(window, cx));
+        let offscreen = focused.and_then(|(focused_id, _)| {
+            if visible.iter().any(|slot| id(slot) == focused_id) {
+                return None;
+            }
+            self.blocks
+                .rows
+                .block_rows()
+                .iter()
+                .find(|slot| id(slot) == focused_id)
+        });
+        let mut current = HashMap::new();
+        let slots = visible
+            .iter()
+            .chain(offscreen)
+            .map(|slot| {
+                let id = id(slot).clone();
+                let focus = previous.remove(&id).unwrap_or_else(|| cx.focus_handle());
+                current.insert(id, focus.clone());
+                (slot, focus)
+            })
+            .collect::<Vec<_>>();
+        *previous = current;
+        drop(previous);
+        // The decoration's origin already includes the list's scroll offset.
+        div()
+            .id("diff-blocks")
+            .relative()
+            .w(bounds.size.width)
+            .h(px(count as f32 * h))
+            .children(slots.into_iter().map(|(slot, focus)| {
+                let block = &self.blocks.blocks[slot.block];
+                let content = div()
+                    .w_full()
+                    .h(px(block.height))
+                    .overflow_hidden()
+                    .child((block.render)(window, cx));
+                let filler = || div().bg(hsla(p.diff_filler));
+                let content = match (self.split, block.side) {
+                    (true, BlockSide::Left) => split_columns(&p, div().child(content), filler()),
+                    (true, BlockSide::Right) => split_columns(&p, filler(), div().child(content)),
+                    _ => content,
+                };
+                div()
+                    .id(block.id.clone())
+                    .absolute()
+                    .top(px(slot.rows.start as f32 * h))
+                    .left(lead)
+                    .right_0()
+                    .h(px(slot.rows.len() as f32 * h))
+                    .tab_group()
+                    .tab_index(tab_row(slot.rows.start))
+                    .tab_stop(false)
+                    .track_focus(&focus)
+                    .overflow_hidden()
+                    .block_mouse_except_scroll()
+                    .child(content)
+            }))
+            .into_any_element()
+    }
+}
 
 /// The hunk gutter: the checkbox and "+" side by side, each a 24×24 target (WCAG 2.5.8).
 pub const GUTTER: f32 = 2.0 * GUTTER_TARGET;
@@ -55,6 +233,7 @@ pub(crate) struct Sheet {
     pub digits: usize,
     /// The hunk gutter is shown.
     pub hunks: bool,
+    pub comment_label: Option<SharedString>,
     /// The "viewed" mark of each hunk (drawn only with the hunk gutter), one per hunk.
     pub viewed: Vec<bool>,
 }
@@ -68,12 +247,18 @@ impl Default for Sheet {
             color_limit: Some(COLOR_LIMIT),
             digits: 3,
             hunks: false,
+            comment_label: None,
             viewed: Vec::new(),
         }
     }
 }
 
 impl Sheet {
+    pub fn set_comment_label(&mut self, label: impl Into<SharedString>) {
+        let label = label.into();
+        self.comment_label = (!label.trim().is_empty()).then_some(label);
+    }
+
     /// Replaces the diff: the colors and the "viewed" marks are dropped, the color limit and the
     /// gutter stay.
     pub fn set_diff(&mut self, diff: FileDiff) {
@@ -169,38 +354,59 @@ impl Sheet {
 
     /// The gutter over a list whose rows `rows[h]` are hunk `h`'s band: its checkboxes set the
     /// view's mark through `on_toggle`.
-    pub fn gutter<V: 'static>(
+    pub fn gutter<V: gpui::EventEmitter<E> + 'static, E: 'static>(
         &self,
         rows: impl Fn(usize) -> Range<usize>,
         view: WeakEntity<V>,
         on_toggle: fn(&mut V, usize, bool, &mut Context<V>),
+        comment: fn(usize) -> E,
     ) -> Gutter {
-        let bands = self
+        let mut bands: Vec<_> = self
             .diff
             .hunks
             .iter()
             .enumerate()
-            .map(|(h, hunk)| Band {
-                rows: rows(h),
-                label: hunk.label(&self.diff.rows).into(),
-                header: hunk.header().into(),
-                viewed: self.viewed.get(h).copied().unwrap_or(false),
+            .map(|(h, hunk)| {
+                (
+                    h,
+                    Band {
+                        rows: rows(h),
+                        label: hunk.label(&self.diff.rows).into(),
+                        header: hunk.header().into(),
+                        viewed: self.viewed.get(h).copied().unwrap_or(false),
+                    },
+                )
             })
             .collect();
-        Gutter::new(bands, move |hunk, viewed, cx| {
-            view.update(cx, |this, cx| on_toggle(this, hunk, viewed, cx))
-                .ok();
-        })
+        bands.sort_by_key(|(_, band)| band.rows.start);
+        let toggle_view = view.clone();
+        Gutter {
+            bands,
+            on_toggle: Rc::new(move |hunk, viewed, cx| {
+                toggle_view
+                    .update(cx, |this, cx| on_toggle(this, hunk, viewed, cx))
+                    .ok();
+            }),
+            comment_label: self.comment_label.clone(),
+            on_comment: Rc::new(move |hunk, cx| {
+                view.update(cx, |_, cx| cx.emit(comment(hunk))).ok();
+            }),
+        }
     }
 }
 
-/// The frame around a diff view's list: the mono face on the work surface, with CodeView's key
-/// context and the view's focus.
-pub(crate) fn frame(p: &Palette, id: &'static str, focus: &FocusHandle) -> Stateful<Div> {
+/// The frame around a diff view's list: the mono face on the work surface.
+/// The list clips its own contents, leaving the frame's border in the click hitbox.
+pub(crate) fn frame(
+    p: &Palette,
+    id: &'static str,
+    focus: &FocusHandle,
+    tab_navigation: bool,
+) -> Stateful<Div> {
+    let focus = focus.clone();
     div()
         .id(id)
-        .key_context(CONTEXT)
-        .track_focus(focus)
+        .relative()
         .size_full()
         .font(mono(weight::REGULAR))
         .text_size(px(text::MONO_MIN))
@@ -210,7 +416,45 @@ pub(crate) fn frame(p: &Palette, id: &'static str, focus: &FocusHandle) -> State
         .border_1()
         .border_color(hsla(p.border))
         .rounded(px(radius::MD))
-        .overflow_hidden()
+        .tab_group()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if !window.default_prevented() {
+                window.focus(&focus, cx);
+                window.prevent_default();
+            }
+        })
+        .when(tab_navigation, |frame| {
+            frame.on_key_down(|event, window, cx| {
+                let key = &event.keystroke;
+                let modifiers = gpui::Modifiers {
+                    shift: false,
+                    ..key.modifiers
+                };
+                if key.key == "tab" && !modifiers.modified() {
+                    if key.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
+        })
+}
+
+// The selection focus has index zero. The other groups follow their list rows within this diff.
+fn tab_row(row: usize) -> isize {
+    row.saturating_add(1).min(isize::MAX as usize) as isize
+}
+
+/// A sibling of the list, so focused block content has its own key context.
+pub(crate) fn selection_keys(focus: &FocusHandle) -> Stateful<Div> {
+    div()
+        .id("diff-selection-keys")
+        .absolute()
+        .size_0()
+        .track_focus(focus)
+        .key_context(CONTEXT)
 }
 
 /// The ground of a line: none for context (the frame's `surface-raised`), the soft state colors
@@ -284,18 +528,11 @@ pub(crate) struct Band {
 /// They stick to the top of the viewport while the hunk scrolls past, are pushed up by the hunk's
 /// end, and never leave their hunk.
 pub(crate) struct Gutter {
-    bands: Vec<Band>,
+    bands: Vec<(usize, Band)>,
     /// The checkbox of hunk `.0` was set to `.1`.
     on_toggle: Rc<dyn Fn(usize, bool, &mut App)>,
-}
-
-impl Gutter {
-    pub fn new(bands: Vec<Band>, on_toggle: impl Fn(usize, bool, &mut App) + 'static) -> Self {
-        Self {
-            bands,
-            on_toggle: Rc::new(on_toggle),
-        }
-    }
+    comment_label: Option<SharedString>,
+    on_comment: Rc<dyn Fn(usize, &mut App)>,
 }
 
 impl UniformListDecoration for Gutter {
@@ -317,9 +554,11 @@ impl UniformListDecoration for Gutter {
         // top edge is at `offset`.
         let mut layer = div()
             .relative()
+            // The gutter shares the diff's selection keys. Block contents are a separate branch.
+            .key_context(CONTEXT)
             .w(bounds.size.width)
             .h(px(count as f32 * h));
-        for (i, band) in self.bands.iter().enumerate() {
+        for &(i, ref band) in &self.bands {
             // A hunk without rows has nowhere to hold the controls.
             if band.rows.is_empty()
                 || band.rows.end <= visible.start
@@ -334,18 +573,25 @@ impl UniformListDecoration for Gutter {
             let on_toggle = self.on_toggle.clone();
             let toggle =
                 move |checked: bool, _: &mut Window, cx: &mut App| on_toggle(i, checked, cx);
-            let mut controls = div()
+            let controls = div()
                 .id(("hunk-controls", i))
                 .absolute()
                 .top(px(y))
                 .left_0()
-                .w(px(GUTTER));
+                .w(px(if self.comment_label.is_some() {
+                    GUTTER
+                } else {
+                    GUTTER_TARGET
+                }))
+                .tab_group()
+                .tab_index(tab_row(band.rows.start))
+                .tab_stop(false);
             // The rows under the layer take presses too (the views select on them): a press on
             // the checkbox or "+" stops here. The wheel still reaches the list, so the diff
             // scrolls with the pointer over them.
-            controls.interactivity().block_mouse_except_scroll();
             layer = layer.child(
                 controls
+                    .block_mouse_except_scroll()
                     .flex()
                     .child(
                         GutterCheckbox::new(("hunk-check", i), band.label.clone())
@@ -353,18 +599,26 @@ impl UniformListDecoration for Gutter {
                             .tooltip(band.header.clone())
                             .on_toggle(toggle),
                     )
-                    .child(comment_button(&p, i)),
+                    .when_some(self.comment_label.clone(), |el, label| {
+                        let on_comment = self.on_comment.clone();
+                        el.child(comment_button(&p, i, label, on_comment))
+                    }),
             );
         }
         layer.into_any_element()
     }
 }
 
-fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
+fn comment_button(
+    p: &Palette,
+    i: usize,
+    label: SharedString,
+    on_comment: Rc<dyn Fn(usize, &mut App)>,
+) -> impl IntoElement {
     div()
         .id(("hunk-comment", i))
         .role(gpui::Role::Button)
-        .aria_label("コメント")
+        .aria_label(label.clone())
         .focusable()
         .tab_stop(true)
         .flex_none()
@@ -387,5 +641,10 @@ fn comment_button(p: &Palette, i: usize) -> impl IntoElement {
         })
         .font(sans(weight::BOLD))
         .text_size(px(text::BASE))
+        .on_click(move |_, _, cx| on_comment(i, cx))
+        .tooltip(move |_, cx| {
+            let label = label.clone();
+            gpui::AppContext::new(cx, |_| Tip(label)).into()
+        })
         .child("+")
 }
