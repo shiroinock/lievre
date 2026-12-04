@@ -1,4 +1,6 @@
 //! The gallery window: the components on one page and the diff parts on another.
+use std::rc::Rc;
+
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
     Window, canvas, div, point, px,
@@ -14,6 +16,7 @@ use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
+use lievre_gpui::ui::diff::{Block, BlockSide};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::markdown::MarkdownText;
@@ -70,6 +73,52 @@ pub enum Layout {
     Split,
 }
 
+fn review_blocks(after: usize) -> Vec<Block> {
+    [
+        (
+            "thread",
+            BlockSide::Right,
+            72.0,
+            "差分の確認",
+            "書き込みの完了を確認したい。",
+        ),
+        (
+            "reply",
+            BlockSide::Both,
+            64.0,
+            "返信を書く",
+            "コメントを入力…",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, side, height, title, text)| Block {
+        after,
+        id: id.into(),
+        height,
+        side,
+        render: Rc::new(move |_, cx| {
+            let p = cx.palette();
+            div()
+                .size_full()
+                .p(px(space::S2))
+                .child(
+                    div()
+                        .size_full()
+                        .px(px(space::S3))
+                        .py(px(space::S1))
+                        .rounded(px(radius::SM))
+                        .border_1()
+                        .border_color(hsla(p.border))
+                        .bg(hsla(p.surface))
+                        .child(Text::new(title).size(TextSize::Small))
+                        .child(Text::new(text).size(TextSize::Small).muted()),
+                )
+                .into_any_element()
+        }),
+    })
+    .collect()
+}
+
 /// One file's diff, shown in one column or side by side. The view of a layout is made the first
 /// time it is chosen, and takes the "viewed" marks of the one shown before.
 pub struct Switched {
@@ -103,6 +152,12 @@ impl Switched {
         .unwrap_or_else(|| self.viewed.clone());
         self.layout = layout;
         let viewed = self.viewed.clone();
+        let blocks = || {
+            self.diff
+                .hunks
+                .first()
+                .map_or_else(Vec::new, |hunk| review_blocks(hunk.rows.start))
+        };
         match layout {
             Layout::Unified => {
                 if let Some(view) = &self.unified {
@@ -110,9 +165,12 @@ impl Switched {
                     return;
                 }
                 let diff = self.diff.clone();
+                let blocks = blocks();
                 let view = cx.new(|cx| {
                     let mut v = UnifiedDiff::new(diff, cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("この hunk にコメントを書く", cx);
+                    v.set_blocks(blocks, cx);
                     v.set_viewed(viewed, cx);
                     v
                 });
@@ -122,11 +180,15 @@ impl Switched {
                     view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
                     crate::measure::note("base と head を色分けした");
                 }
-                cx.subscribe(&view, |this, _, event, cx| {
-                    if let UnifiedDiffEvent::Pressed { old, new, .. } = event {
-                        this.diff_pressed = Some((None, *old, *new));
+                cx.subscribe(&view, |this, view, event, cx| match *event {
+                    UnifiedDiffEvent::Pressed { old, new, .. } => {
+                        this.diff_pressed = Some((None, old, new));
                         cx.notify();
                     }
+                    UnifiedDiffEvent::Comment { hunk } => view.update(cx, |v, cx| {
+                        v.set_blocks(review_blocks(v.diff().hunks[hunk].rows.start), cx);
+                    }),
+                    _ => {}
                 })
                 .detach();
                 self.unified = Some(view);
@@ -137,9 +199,12 @@ impl Switched {
                     return;
                 }
                 let diff = self.diff.clone();
+                let blocks = blocks();
                 let view = cx.new(|cx| {
                     let mut v = SplitDiff::new(diff, cx);
                     v.show_hunks(true, cx);
+                    v.set_comment_label("この hunk にコメントを書く", cx);
+                    v.set_blocks(blocks, cx);
                     v.set_viewed(viewed, cx);
                     v
                 });
@@ -149,11 +214,15 @@ impl Switched {
                     view.update(cx, |v, cx| v.highlight(base, head, &syntax, cx));
                     crate::measure::note("base と head を色分けした");
                 }
-                cx.subscribe(&view, |this, _, event, cx| {
-                    if let SplitDiffEvent::Pressed { side, old, new, .. } = event {
-                        this.diff_pressed = Some((Some(*side), *old, *new));
+                cx.subscribe(&view, |this, view, event, cx| match *event {
+                    SplitDiffEvent::Pressed { side, old, new, .. } => {
+                        this.diff_pressed = Some((Some(side), old, new));
                         cx.notify();
                     }
+                    SplitDiffEvent::Comment { hunk } => view.update(cx, |v, cx| {
+                        v.set_blocks(review_blocks(v.diff().hunks[hunk].rows.start), cx);
+                    }),
+                    _ => {}
                 })
                 .detach();
                 self.split = Some(view);
@@ -281,12 +350,14 @@ impl Gallery {
         let unified = cx.new(|cx| {
             let mut view = UnifiedDiff::new(diff.clone(), cx);
             view.show_hunks(true, cx);
+            view.set_comment_label("この hunk にコメントを書く", cx);
             view.set_viewed(viewed.clone(), cx);
             view
         });
         let split = cx.new(|cx| {
             let mut view = SplitDiff::new(diff, cx);
             view.show_hunks(true, cx);
+            view.set_comment_label("この hunk にコメントを書く", cx);
             view.set_viewed(viewed, cx);
             view
         });
@@ -344,29 +415,31 @@ impl Gallery {
     /// are then shown stuck to the top (the sticky behaviour, in a still image).
     #[cfg(feature = "capture")]
     pub fn scroll(gallery: &Entity<Gallery>, cx: &mut App) {
-        let mut targets = Vec::new();
-        for sample in &gallery.read(cx).samples {
-            let target = match sample.layout {
-                Layout::Unified => sample.unified.as_ref().map(|view| {
-                    let view = view.read(cx);
-                    let rows = view.diff().hunks.get(1).map(|h| h.rows.start);
-                    (view.scroll.clone(), rows)
-                }),
-                Layout::Split => sample.split.as_ref().map(|view| {
-                    let view = view.read(cx);
-                    let rows = (view.diff().hunks.len() > 1).then(|| view.band(1).start);
-                    (view.scroll.clone(), rows)
-                }),
-            };
-            targets.extend(target);
-        }
-        for (scroll, start) in targets {
-            let Some(start) = start else { continue };
-            let handle = scroll.0.borrow().base_handle.clone();
-            handle.set_offset(gpui::point(
-                px(0.0),
-                -px((start as f32 + 2.0) * lievre_gpui::ui::diff::ROW),
-            ));
+        let views = gallery
+            .read(cx)
+            .samples
+            .iter()
+            .map(|s| (s.unified.clone(), s.split.clone()))
+            .collect::<Vec<_>>();
+        for (unified, split) in views {
+            if let Some(view) = unified {
+                view.update(cx, |view, cx| {
+                    if let Some(hunk) = view.diff().hunks.get(1) {
+                        view.scroll_to_line(hunk.rows.start + 2, cx);
+                    }
+                });
+            }
+            if let Some(view) = split {
+                view.update(cx, |view, cx| {
+                    if view.diff().hunks.len() > 1 {
+                        let index =
+                            (view.band(1).start + 2).min(view.row_count().saturating_sub(1));
+                        if let Some(row) = view.rows().get(index).and_then(|r| r.right.or(r.left)) {
+                            view.scroll_to_line(row, cx);
+                        }
+                    }
+                });
+            }
         }
     }
 }

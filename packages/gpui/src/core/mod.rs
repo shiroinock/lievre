@@ -4,6 +4,7 @@
 pub mod code;
 pub mod color;
 pub mod diff;
+pub(crate) mod diff_blocks;
 pub mod kinsoku;
 pub mod line;
 pub(crate) mod markdown;

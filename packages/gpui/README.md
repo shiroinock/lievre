@@ -156,7 +156,8 @@ use lievre_gpui::ui::split::SplitDiff;
 let marks = unified.read(cx).viewed().to_vec();
 let split = cx.new(|cx| {
     let mut view = SplitDiff::new(diff, cx);
-    view.show_hunks(true, cx); // hunk の溝（見た印と +）。既定は出さない
+    view.show_hunks(true, cx); // hunk の溝。既定は出さない
+    view.set_comment_label("この hunk にコメントを書く", cx);
     view.set_viewed(marks, cx);
     view
 });
@@ -164,3 +165,25 @@ let split = cx.new(|cx| {
 SegmentedControl::new("layout", "見せ方", ["1列", "左右"], selected)
     .on_select(move |index, window, cx| { /* 選んだ見せ方に替える */ });
 ```
+
+`set_comment_label` は、溝の `+` の読み上げ名とツールチップを設定します。未設定か空白なら `+` は出ません。クリック、Space、Enter で、対応する `UnifiedDiffEvent::Comment { hunk }` または `SplitDiffEvent::Comment { hunk }` が出ます。差分にフォーカスがあるとき、Tab は上の hunk からチェックと `+` を順に回り、Shift+Tab は逆に回ります。
+
+スレッドや入力欄は `set_blocks(Vec<Block>, cx)` で行の下に差し込みます。段の表示や入力に使う状態は呼び出し側に持たせます。
+
+```rust
+use std::rc::Rc;
+use gpui::{IntoElement, ParentElement, div};
+use lievre_gpui::ui::diff::{Block, BlockSide};
+
+view.set_blocks(vec![Block {
+    after: row,                       // FileDiff::rows の添字（0 始まり）
+    id: "review-thread".into(),       // 同じ段には同じ一意の ID を渡す
+    height: 56.0,                     // 呼び出し側が測った高さ（px）
+    side: BlockSide::Right,           // 左右表示のときに使う
+    render: Rc::new(|_, _| div().child("この行へのコメント").into_any_element()),
+}], cx);
+```
+
+高さが変わったら測り直し、段を渡し直します。段は `ROW` の倍数に切り上げた領域を取り、その中に指定の高さで描きます。表示範囲に入った段だけを描き、範囲外の行を指す段と正の有限値でない高さは使いません。同じ行（左右では同じ組）の後ろに複数の段を渡すと、渡した順に並びます。左右の段は `Left`・`Right` で片側に置け、`Both` は両欄をまたぎます。片側の段では区切り線を差分の行にそろえ、`Both` の段では区切り線を省きます。1列では溝を除く幅を使います。
+
+`row_count()` は1列では差分の行数、左右では行の組の数を返します。`display_row_count()` は段の分も含む仮想リストの行数です。選択や押下・hover の行番号と `scroll_to_line` は、引き続き `FileDiff::rows` の添字を使います。`set_diff` で差分を替えると段は空になります。

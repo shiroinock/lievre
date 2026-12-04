@@ -10,23 +10,27 @@
 //! call [`super::code_view::init`] once at startup. The side-by-side view of the same diff is
 //! [`super::split::SplitDiff`].
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render,
-    ScrollStrategy, Styled, UniformListScrollHandle, Window, div, prelude::FluentBuilder, px,
-    uniform_list,
+    ScrollStrategy, SharedString, Styled, UniformListScrollHandle, Window, div,
+    prelude::FluentBuilder, px, uniform_list,
 };
 
 use super::code_view::{Copy, NUMBER_GAP, SelectAll, Selecting, line_row, shown_selection};
-use super::diff::{GUTTER, Sheet, band_cell, code_cell, frame, number_cell, row_ground, sign_cell};
+use super::diff::{
+    BlockLayer, Blocks, GUTTER, Sheet, band_cell, code_cell, frame, number_cell, row_ground,
+    selection_keys, sign_cell,
+};
 use super::{ActiveTheme, hover};
 use crate::core::code::{Position, Selection};
 use crate::core::diff::{self, FileDiff, Kind, Side};
 use crate::core::syntax::{Span, Syntax};
 
-pub use super::diff::{COLOR_LIMIT, SIGN, number_width};
+pub use super::diff::{Block, BlockSide, COLOR_LIMIT, SIGN, number_width};
 
 /// What UnifiedDiff tells its owner.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,10 +55,13 @@ pub enum UnifiedDiffEvent {
     HoverEnded,
     /// The "viewed" checkbox of `hunk` was set to `viewed` (only with the hunk gutter shown).
     Viewed { hunk: usize, viewed: bool },
+    /// The comment button of this hunk was activated.
+    Comment { hunk: usize },
 }
 
 pub struct UnifiedDiff {
     sheet: Sheet,
+    blocks: Rc<Blocks>,
     /// Each row's changed middle (the word emphasis), in the drawn bytes.
     emphasis: Arc<Vec<Option<Range<usize>>>>,
     selection: Option<Selection>,
@@ -78,6 +85,7 @@ impl UnifiedDiff {
     pub fn new(diff: FileDiff, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             sheet: Sheet::default(),
+            blocks: Rc::new(Blocks::new(Vec::new(), 0, Some)),
             emphasis: Arc::default(),
             selection: None,
             selecting: false,
@@ -89,11 +97,12 @@ impl UnifiedDiff {
         view
     }
 
-    /// Replaces the diff (the selection, the colors and the "viewed" marks are dropped).
+    /// Replaces the diff (the blocks, selection, colors and "viewed" marks are dropped).
     pub fn set_diff(&mut self, diff: FileDiff, cx: &mut Context<Self>) {
         self.hover(None, Point::default(), cx);
         let emphasis = diff::emphasis(&diff);
         self.sheet.set_diff(diff);
+        self.set_blocks(Vec::new(), cx);
         self.emphasis = Arc::new(self.sheet.shown_emphasis(emphasis));
         self.selection = None;
         cx.notify();
@@ -129,9 +138,24 @@ impl UnifiedDiff {
     }
 
     /// Shows or hides the hunk gutter (L2): a band beside each hunk's changed rows, with the
-    /// "viewed" checkbox and "+" at its top.
+    /// "viewed" checkbox and, if named with [`Self::set_comment_label`], a "+" at its top.
     pub fn show_hunks(&mut self, show: bool, cx: &mut Context<Self>) {
         self.sheet.hunks = show;
+        cx.notify();
+    }
+
+    /// Sets the accessible name and tooltip of the gutter's comment buttons.
+    /// The buttons are hidden until a non-blank name is set.
+    pub fn set_comment_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.sheet.set_comment_label(label);
+        cx.notify();
+    }
+
+    /// Replaces the blocks, keeping the caller's order after each row. Heights are measured
+    /// by the caller in pixels and rounded up to whole rows in the list. Invalid anchors and
+    /// non-positive or non-finite heights are ignored.
+    pub fn set_blocks(&mut self, blocks: Vec<Block>, cx: &mut Context<Self>) {
+        self.blocks = Rc::new(Blocks::new(blocks, self.row_count(), Some));
         cx.notify();
     }
 
@@ -151,8 +175,14 @@ impl UnifiedDiff {
         &self.sheet.diff
     }
 
+    /// The number of diff rows, excluding blocks.
     pub fn row_count(&self) -> usize {
         self.sheet.diff.rows.len()
+    }
+
+    /// The number of uniform list rows, including the rows reserved for blocks.
+    pub fn display_row_count(&self) -> usize {
+        self.blocks.rows.count()
     }
 
     pub fn selection(&self) -> Option<Selection> {
@@ -183,7 +213,9 @@ impl UnifiedDiff {
     /// [`FileDiff::row_of_old`] find the row of a line.
     pub fn scroll_to_line(&self, row: usize, cx: &mut Context<Self>) {
         self.scroll.scroll_to_item_strict(
-            row.min(self.row_count().saturating_sub(1)),
+            self.blocks
+                .rows
+                .display(row.min(self.row_count().saturating_sub(1))),
             ScrollStrategy::Top,
         );
         cx.notify();
@@ -292,57 +324,77 @@ impl Render for UnifiedDiff {
         let p = *cx.palette();
         let view = cx.entity();
         let sheet = self.sheet.clone();
+        let blocks = self.blocks.clone();
         let emphasis = self.emphasis.clone();
         let selection = self.selection;
         let number = self.number_width();
         let targets = hover::Targets::new();
         let listener = targets.listener(view.clone(), Self::hover);
-        let list = uniform_list("diff-lines", self.row_count(), move |range, _, _| {
-            range
-                .map(|i| {
-                    let row = &sheet.diff.rows[i];
-                    let tabs = &sheet.shown[i].1;
-                    let selected = shown_selection(selection, i, row.text.len(), tabs);
-                    let in_selection = selected.is_some();
-                    // One column: a deleted row is base's line, the others are head's.
-                    let side = match row.kind {
-                        Kind::Del => Side::Left,
-                        _ => Side::Right,
-                    };
-                    let styled = sheet.styled(&p, i, side, selected, emphasis[i].clone());
-                    let target = targets.line((), i, &styled, tabs);
-                    line_row(
-                        view.clone(),
-                        "diff-line",
-                        i,
-                        styled.layout().clone(),
-                        tabs.clone(),
-                    )
-                    .when_some(row_ground(&p, row.kind), |el, bg| el.bg(bg))
-                    .when(sheet.hunks, |el| {
-                        el.child(band_cell(&p, row.hunk, &sheet.viewed))
+        let list = uniform_list(
+            "diff-lines",
+            self.display_row_count(),
+            move |range, _, _| {
+                range
+                    .map(|at| {
+                        let Some(i) = blocks.rows.line(at) else {
+                            return blocks.spacer(at, &p, &sheet);
+                        };
+                        let row = &sheet.diff.rows[i];
+                        let tabs = &sheet.shown[i].1;
+                        let selected = shown_selection(selection, i, row.text.len(), tabs);
+                        let in_selection = selected.is_some();
+                        // One column: a deleted row is base's line, the others are head's.
+                        let side = match row.kind {
+                            Kind::Del => Side::Left,
+                            _ => Side::Right,
+                        };
+                        let styled = sheet.styled(&p, i, side, selected, emphasis[i].clone());
+                        let target = targets.line((), i, &styled, tabs);
+                        line_row(
+                            view.clone(),
+                            "diff-line",
+                            i,
+                            styled.layout().clone(),
+                            tabs.clone(),
+                        )
+                        .when_some(row_ground(&p, row.kind), |el, bg| el.bg(bg))
+                        .when(sheet.hunks, |el| {
+                            el.child(band_cell(&p, row.hunk, &sheet.viewed))
+                        })
+                        .child(div().flex_none().w(px(NUMBER_GAP)))
+                        .child(number_cell(&p, number, row.old, in_selection))
+                        .child(number_cell(&p, number, row.new, in_selection))
+                        .child(sign_cell(&p, row))
+                        .child(code_cell(styled).child(target))
+                        .into_any_element()
                     })
-                    .child(div().flex_none().w(px(NUMBER_GAP)))
-                    .child(number_cell(&p, number, row.old, in_selection))
-                    .child(number_cell(&p, number, row.new, in_selection))
-                    .child(sign_cell(&p, row))
-                    .child(code_cell(styled).child(target))
-                })
-                .collect::<Vec<_>>()
-        })
+                    .collect::<Vec<_>>()
+            },
+        )
         .when(self.sheet.hunks, |list| {
             let hunks = &self.sheet.diff.hunks;
             list.with_decoration(self.sheet.gutter(
-                |h| hunks[h].rows.clone(),
+                |h| self.blocks.rows.band(hunks[h].rows.clone()),
                 cx.entity().downgrade(),
                 Self::mark,
+                |hunk| UnifiedDiffEvent::Comment { hunk },
             ))
+        })
+        .when(self.display_row_count() != self.row_count(), |list| {
+            list.with_decoration(BlockLayer {
+                blocks: self.blocks.clone(),
+                hunks: self.sheet.hunks,
+                split: false,
+            })
         })
         .track_scroll(&self.scroll)
         .size_full();
-        frame(&p, "unified-diff", &self.focus)
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::select_all))
+        frame(&p, "unified-diff", self.sheet.hunks)
+            .child(
+                selection_keys(&self.focus)
+                    .on_action(cx.listener(Self::copy))
+                    .on_action(cx.listener(Self::select_all)),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.selecting = false),
