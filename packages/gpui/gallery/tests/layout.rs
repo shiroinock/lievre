@@ -22,8 +22,8 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, EntityInputHandler, Focusable, Font,
     InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, TestAppContext,
-    TestDispatcher, TextRun, VisualTestContext, Window, div, prelude::FluentBuilder, px, size,
+    StatefulInteractiveElement, Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext,
+    Window, div, prelude::FluentBuilder, px, size,
 };
 use lievre_gpui::core::code::Position;
 use lievre_gpui::core::line;
@@ -809,7 +809,7 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
         let comments = Rc::new(RefCell::new(Vec::new()));
         let pressed = Rc::new(RefCell::new(Vec::new()));
         let hovered = Rc::new(RefCell::new(Vec::new()));
-        let focus = bench.cx.update(|_, cx| cx.focus_handle());
+        let focus = bench.cx.update(|_, cx| cx.focus_handle().tab_stop(true));
         let heights = [16.0, 49.0, 24.0, 30.0];
         let anchors = [0, 2, 2, diff.rows.len() - 1];
         let sides = [
@@ -839,7 +839,6 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
                             element
                                 .id("block-input")
                                 .track_focus(&focus)
-                                .tab_stop(true)
                                 .on_click(move |_, _, _| activated.set(activated.get() + 1))
                                 .on_key_down(move |event, _, _| {
                                     input_keys.borrow_mut().push(event.keystroke.key.clone());
@@ -1042,15 +1041,24 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
             &[(4, diff.rows[4].old, diff.rows[4].new)]
         );
 
-        // Tab はチェック、+、次のチェックの順。戻って Space、次に Enter でも押す。
-        for (key, row, x) in [
-            ("tab", 3, 0.0),
-            ("tab", 3, GUTTER_TARGET),
-            ("tab", 10, 0.0),
-            ("shift-tab", 3, GUTTER_TARGET),
+        // Tab はチェック、+、段の入力、次のチェックの順。Shift+Tab では逆に戻る。
+        for (key, gutter_target) in [
+            ("tab", Some((3, 0.0))),
+            ("tab", Some((3, GUTTER_TARGET))),
+            ("tab", None),
+            ("tab", Some((10, 0.0))),
+            ("shift-tab", None),
+            ("shift-tab", Some((3, GUTTER_TARGET))),
         ] {
             bench.cx.simulate_keystrokes(key);
             let shot = bench.shoot(draw(height));
+            let Some((row, x)) = gutter_target else {
+                assert!(
+                    bench.cx.update(|window, _| focus.is_focused(window)),
+                    "{what} {key} で段に移らない"
+                );
+                continue;
+            };
             let focus_box = Bounds::new(
                 gpui::point(list.origin.x + x, y(row)),
                 size(GUTTER_TARGET, GUTTER_TARGET),
@@ -1069,7 +1077,7 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
             });
         };
         activate(bench, "space");
-        bench.cx.simulate_keystrokes("tab tab");
+        bench.cx.simulate_keystrokes("tab tab tab");
         activate(bench, "enter");
         bench
             .cx
@@ -1077,7 +1085,7 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
         assert_eq!(&*comments.borrow(), &[0, 1, 2]);
         assert_eq!(pressed.borrow().len(), 1, "{what} 溝の + が行を押した");
 
-        bench.cx.simulate_click(code, none);
+        // + にフォーカスしたままでも差分を全選択して写せる。
         bench.cx.simulate_keystrokes(all);
         bench.cx.simulate_keystrokes(copy);
         let want = diff
@@ -1099,7 +1107,8 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
         bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
         assert!(bench.cx.update(|window, _| focus.is_focused(window)));
         assert_eq!(activated.get(), 1);
-        assert_eq!(pressed.borrow().len(), 2, "{what} 段が行を押した");
+        assert_eq!(pressed.borrow().len(), 1, "{what} 段が行を押した");
+        input_keys.borrow_mut().clear();
         bench.cx.update(|_, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string("段の選択".to_string()))
         });
@@ -1107,7 +1116,31 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
         bench.cx.simulate_keystrokes(copy);
         assert_eq!(&*input_keys.borrow(), &["a", "c"]);
         assert_eq!(clipboard(bench).as_deref(), Some("段の選択"));
-        assert_eq!(bench.cx.update(|_, cx| selected(cx)), Some(want));
+        assert_eq!(bench.cx.update(|_, cx| selected(cx)), Some(want.clone()));
+
+        if side_by_side {
+            bench
+                .cx
+                .simulate_click(at(list.origin.x + 12.0, y(5)), none);
+            assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+            bench.cx.simulate_keystrokes(copy);
+            assert_eq!(clipboard(bench), Some(want.clone()));
+            bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
+        }
+        // 末尾の空きは段のフォーカスを差分へ戻す。空きを押すだけでは選択を変えない。
+        bench.shoot(draw(height + ROW));
+        bench.cx.simulate_click(at(left + 16.0, y(display)), none);
+        assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_keystrokes(copy);
+        assert_eq!(clipboard(bench), Some(want.clone()));
+        assert_eq!(pressed.borrow().len(), 1);
+        bench.cx.simulate_click(at(input.x + 16.0, input.y), none);
+        assert!(bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_click(at(list.origin.x - 0.5, y(9)), none);
+        assert!(!bench.cx.update(|window, _| focus.is_focused(window)));
+        bench.cx.simulate_keystrokes(copy);
+        assert_eq!(clipboard(bench), Some(want));
+        assert_eq!(pressed.borrow().len(), 1);
 
         let edge = if side_by_side { right } else { left };
         bench
@@ -1183,6 +1216,110 @@ fn diff_blocks(bench: &mut Bench, rows: &mut Vec<Row>) {
             problems: Vec::new(),
         });
     }
+}
+
+fn diff_block_textarea(bench: &mut Bench) {
+    let (view, block, input, next) = bench.cx.update(|_, cx| {
+        textarea::init(cx);
+        let input = cx.new(|cx| Textarea::new("コメント", cx).min_lines(1).max_lines(1));
+        let block = {
+            let input = input.clone();
+            move |height| Block {
+                after: 0,
+                id: "textarea".into(),
+                height,
+                side: BlockSide::Both,
+                render: Rc::new({
+                    let input = input.clone();
+                    move |_, _| input.clone().into_any_element()
+                }),
+            }
+        };
+        let view = cx.new(|cx| {
+            let mut view = UnifiedDiff::new(samples::short_hunks(), cx);
+            view.set_blocks(vec![block(2.0 * ROW)], cx);
+            view
+        });
+        (view, block, input, cx.focus_handle().tab_stop(true))
+    });
+    let draw = {
+        let (view, next) = (view.clone(), next.clone());
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .child(div().w(px(640.0)).h(px(6.0 * ROW)).child(view.clone()))
+                .child(div().id("after-diff").track_focus(&next).child("次の操作"))
+                .into_any_element()
+        }
+    };
+    let focus = bench.cx.update(|_, cx| input.focus_handle(cx));
+    bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|window, cx| view.focus_handle(cx).focus(window, cx));
+    bench.cx.simulate_keystrokes("tab");
+    assert!(bench.cx.update(|window, _| focus.is_focused(window)));
+    bench.cx.simulate_keystrokes("a");
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "a"
+    );
+
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.scroll_to_line(7, cx)));
+    bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.set_blocks(vec![block(3.0 * ROW)], cx)));
+    let shot = bench.shoot(draw.clone());
+    assert!(
+        bench
+            .cx
+            .update(|window, _| focus.is_focused(window) && focus.is_rendered(window))
+    );
+    assert_eq!(
+        shot.quads.iter().filter(|q| q.border == 1.0).count(),
+        1,
+        "画面の外の入力欄を描いた"
+    );
+    bench.cx.simulate_keystrokes("b");
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "ab"
+    );
+    let keys = if cfg!(target_os = "macos") {
+        "cmd-a cmd-c"
+    } else {
+        "ctrl-a ctrl-c"
+    };
+    bench.cx.simulate_keystrokes(keys);
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).selected_range()),
+        0..2
+    );
+    assert_eq!(
+        bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+            .as_deref(),
+        Some("ab")
+    );
+    bench.cx.simulate_keystrokes("tab");
+    bench.shoot(draw.clone());
+    assert!(
+        bench.cx.update(|window, _| next.is_focused(window)),
+        "溝のない差分の段から Tab で出られない"
+    );
+    assert!(!bench.cx.update(|window, _| focus.is_rendered(window)));
+
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |v, cx| v.scroll_to_line(0, cx)));
+    bench.shoot(draw);
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).text().to_string()),
+        "ab"
+    );
 }
 
 fn diff_gutter_of(
@@ -3013,6 +3150,7 @@ fn main() -> ExitCode {
     diff_gutter(&mut bench, &mut rows);
     gutter_short_hunks(&mut bench, &mut rows);
     diff_blocks(&mut bench, &mut rows);
+    diff_block_textarea(&mut bench);
     checkboxes(&mut bench, &mut rows);
     textareas(&mut bench, &mut rows);
     textarea_editing_regressions(&mut bench);

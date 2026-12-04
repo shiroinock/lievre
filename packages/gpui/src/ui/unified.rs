@@ -102,7 +102,7 @@ impl UnifiedDiff {
         self.hover(None, Point::default(), cx);
         let emphasis = diff::emphasis(&diff);
         self.sheet.set_diff(diff);
-        self.set_blocks(Vec::new(), cx);
+        self.blocks = Rc::new(Blocks::new(Vec::new(), self.row_count(), Some));
         self.emphasis = Arc::new(self.sheet.shown_emphasis(emphasis));
         self.selection = None;
         cx.notify();
@@ -154,8 +154,9 @@ impl UnifiedDiff {
     /// Replaces the blocks, keeping the caller's order after each row. Heights are measured
     /// by the caller in pixels and rounded up to whole rows in the list. Invalid anchors and
     /// non-positive or non-finite heights are ignored.
+    /// A block that contains focus stays mounted when it scrolls out of view.
     pub fn set_blocks(&mut self, blocks: Vec<Block>, cx: &mut Context<Self>) {
-        self.blocks = Rc::new(Blocks::new(blocks, self.row_count(), Some));
+        self.blocks = Rc::new(Blocks::new(blocks, self.row_count(), Some).keep_focus(&self.blocks));
         cx.notify();
     }
 
@@ -389,22 +390,25 @@ impl Render for UnifiedDiff {
         })
         .track_scroll(&self.scroll)
         .size_full();
-        frame(&p, "unified-diff", self.sheet.hunks)
-            .child(
-                selection_keys(&self.focus)
-                    .on_action(cx.listener(Self::copy))
-                    .on_action(cx.listener(Self::select_all)),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.selecting = false),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.selecting = false),
-            )
-            .child(listener)
-            .child(list)
+        frame(
+            &p,
+            "unified-diff",
+            &self.focus,
+            self.sheet.hunks || self.display_row_count() != self.row_count(),
+        )
+        .on_action(cx.listener(Self::copy))
+        .on_action(cx.listener(Self::select_all))
+        .child(selection_keys(&self.focus))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| this.selecting = false),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| this.selecting = false),
+        )
+        .child(listener)
+        .child(list)
     }
 }
 

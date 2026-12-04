@@ -36,7 +36,7 @@ impl DisplayRows {
             while blocks.peek().is_some_and(|&(_, after, _)| after == line) {
                 let (block, _, height) = blocks.next().unwrap();
                 let start = out.count;
-                let slots = (height / row_height).ceil().max(1.0) as usize;
+                let slots = ((height / row_height) - 1e-3).ceil().max(1.0) as usize;
                 let Some(end) = start
                     .checked_add(slots)
                     .filter(|&end| end <= usize::MAX - lines)
@@ -91,11 +91,23 @@ impl DisplayRows {
             .partition_point(|block| block.rows.start < visible.end);
         &self.blocks[start..end]
     }
+
+    pub fn block_rows(&self) -> &[BlockRows] {
+        &self.blocks
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tolerates_rounding_near_whole_rows() {
+        let rows = DisplayRows::new(1, 24.0, [(0, 0, 72.00001), (1, 0, 72.1), (2, 0, 0.01)]);
+        assert_eq!(rows.block_rows()[0].rows, 1..4);
+        assert_eq!(rows.block_rows()[1].rows, 4..8);
+        assert_eq!(rows.block_rows()[2].rows, 8..9);
+    }
 
     #[test]
     fn rounds_up_and_preserves_order_at_the_same_line() {
