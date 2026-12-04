@@ -2587,6 +2587,7 @@ fn main() -> ExitCode {
     }
     if std::env::args().any(|arg| arg == "--textarea") {
         textareas(&mut bench, &mut rows);
+        textarea_editing_regressions(&mut bench);
         return report(&rows);
     }
     buttons(&mut bench, &mut rows);
@@ -2604,6 +2605,7 @@ fn main() -> ExitCode {
     gutter_short_hunks(&mut bench, &mut rows);
     checkboxes(&mut bench, &mut rows);
     textareas(&mut bench, &mut rows);
+    textarea_editing_regressions(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -2816,6 +2818,145 @@ fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {
         bench.cx.update(|_, cx| input.read(cx).selected_range()),
         0..13
     );
+}
+
+fn textarea_editing_regressions(bench: &mut Bench) {
+    let input = bench
+        .cx
+        .new(|cx| Textarea::new("コメント", cx).min_lines(1).max_lines(2));
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            area.focus_handle(cx).focus(window, cx);
+            area.set_text("abc", window, cx);
+        })
+    });
+    let draw = {
+        let input = input.clone();
+        move |_: &mut Window, _: &mut App| {
+            div().w(px(180.0)).child(input.clone()).into_any_element()
+        }
+    };
+    let initial = bench.shoot(draw.clone());
+    let frame = initial
+        .quads
+        .iter()
+        .find(|q| q.border == 1.0)
+        .expect("Textarea の枠");
+    let first_row = gpui::point(
+        px(frame.bounds.origin.x + 14.0),
+        px(frame.bounds.origin.y + 20.0),
+    );
+    bench.cx.update(|window, cx| {
+        let old_end = input.update(cx, |area, cx| {
+            area.bounds_for_range(3..3, Bounds::default(), window, cx)
+                .unwrap()
+                .origin
+                .x
+        });
+        assert!(window.dispatch_keystroke(gpui::Keystroke::parse("d").unwrap(), cx));
+        let end_key = if cfg!(target_os = "macos") {
+            "cmd-right"
+        } else {
+            "end"
+        };
+        assert!(window.dispatch_keystroke(gpui::Keystroke::parse(end_key).unwrap(), cx));
+        input.update(cx, |area, cx| {
+            assert_eq!(area.text(), "abcd");
+            assert_eq!(area.selected_range(), 4..4);
+            let end = area
+                .bounds_for_range(4..4, Bounds::default(), window, cx)
+                .unwrap();
+            assert!(end.origin.x > old_end, "描画前にも d の右端を返す");
+            area.replace_and_mark_text_in_range(None, "にほん", None, window, cx);
+            area.set_text("one two\nthree four", window, cx);
+            assert_eq!(area.marked_text_range(window, cx), None);
+            assert_eq!(area.text(), "one two\nthree four");
+        });
+    });
+    bench.shoot(draw.clone());
+    let second_row = first_row + gpui::point(px(8.0), px(line::body(text::MD)));
+    let button = gpui::MouseButton::Left;
+    for click_count in [3, 4] {
+        bench.cx.simulate_event(gpui::MouseDownEvent {
+            button,
+            position: second_row,
+            click_count,
+            ..Default::default()
+        });
+        bench
+            .cx
+            .simulate_mouse_up(second_row, button, gpui::Modifiers::default());
+        assert_eq!(
+            bench.cx.update(|_, cx| input.read(cx).selected_range()),
+            8..18
+        );
+    }
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            area.replace_and_mark_text_in_range(None, "日本", None, window, cx);
+            // set_text と同様、クリックも次の描画を待たずに処理する。
+        })
+    });
+    bench
+        .cx
+        .simulate_click(first_row, gpui::Modifiers::default());
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            assert_eq!(area.marked_text_range(window, cx), None);
+            assert_eq!(area.text(), "one two\n日本");
+            assert_eq!(area.selected_range(), 0..0);
+        })
+    });
+    bench.cx.simulate_event(gpui::MouseDownEvent {
+        button,
+        position: first_row,
+        click_count: 3,
+        ..Default::default()
+    });
+    bench
+        .cx
+        .simulate_mouse_up(first_row, button, gpui::Modifiers::default());
+    assert_eq!(
+        bench.cx.update(|_, cx| input.read(cx).selected_range()),
+        0..8
+    );
+
+    let disabled = bench.cx.new(|cx| {
+        Textarea::new("保存済みコメント", cx)
+            .min_lines(1)
+            .max_lines(1)
+            .disabled(true)
+    });
+    bench.cx.update(|window, cx| {
+        disabled.update(cx, |area, cx| {
+            area.set_text("first\nsecond\nthird", window, cx);
+            assert!(!area.accepts_text_input(window, cx));
+        })
+    });
+    bench.shoot({
+        let disabled = disabled.clone();
+        move |_, _| {
+            div()
+                .w(px(180.0))
+                .child(disabled.clone())
+                .into_any_element()
+        }
+    });
+    let index_at = |bench: &mut Bench| {
+        bench.cx.update(|window, cx| {
+            disabled.update(cx, |area, cx| {
+                area.character_index_for_point(first_row, window, cx)
+            })
+        })
+    };
+    assert_eq!(index_at(bench), Some(0));
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: first_row,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-240.0))),
+        ..Default::default()
+    });
+    bench.cx.run_until_parked();
+    assert_eq!(index_at(bench), Some(13));
 }
 
 fn report(rows: &[Row]) -> ExitCode {

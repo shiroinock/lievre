@@ -174,8 +174,15 @@ pub struct Textarea {
     /// 折り返し境界で、同じバイト位置を前の行の末尾として表示する。
     upstream: bool,
     preferred_x: Option<Pixels>,
-    drag: Option<Range<usize>>,
+    drag: Option<Drag>,
     geometry: Option<Geometry>,
+    geometry_dirty: bool,
+}
+
+enum Drag {
+    Character,
+    Word(Range<usize>),
+    Line(Range<usize>),
 }
 
 impl EventEmitter<TextareaEvent> for Textarea {}
@@ -208,6 +215,7 @@ impl Textarea {
             preferred_x: None,
             drag: None,
             geometry: None,
+            geometry_dirty: false,
         }
     }
 
@@ -242,11 +250,12 @@ impl Textarea {
         self.buffer.committed_text()
     }
 
-    /// 本文を入れ替え、選択、変換、取り消し履歴を初期化する。
+    /// 本文を入れ替え、選択、変換、取り消し履歴を初期化する。変換中に呼ぶと、OS の入力側は変換の取り消しを知らない
+    /// （固定版の GPUI に取り消しの口がない）ので、呼ぶ側は変換が終わってから呼ぶ。
     pub fn set_text(&mut self, text: impl AsRef<str>, window: &mut Window, cx: &mut Context<Self>) {
         let changed = self.buffer.reset(text.as_ref());
         self.drag = None;
-        self.after_edit(changed, window, cx);
+        self.after_edit(changed, true, window, cx);
         if !self.focus.is_focused(window) {
             self.scroll = Pixels::ZERO;
             self.reveal_caret = false;
@@ -264,7 +273,14 @@ impl Textarea {
         cx.notify();
     }
 
-    fn after_edit(&mut self, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn after_edit(
+        &mut self,
+        changed: bool,
+        reflow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.geometry_dirty |= reflow;
         self.upstream = false;
         self.preferred_x = None;
         self.reveal_caret = true;
@@ -291,6 +307,7 @@ impl Textarea {
                 self.reveal_selection(window, cx);
             }
             Edit::Vertical(direction, extend) => {
+                self.refresh_geometry(window, cx);
                 if let Some(geometry) = &self.geometry {
                     let index = geometry.row_for(self.buffer.caret(), self.upstream);
                     let x = *self
@@ -315,6 +332,7 @@ impl Textarea {
                 }
             }
             Edit::Edge(end, extend) => {
+                self.refresh_geometry(window, cx);
                 if let Some(geometry) = &self.geometry {
                     let row = geometry.row_for(self.buffer.caret(), self.upstream);
                     let range = &geometry.layout.rows[row].range;
@@ -347,7 +365,7 @@ impl Textarea {
             }
             Edit::Delete(unit, forward) => {
                 let changed = self.buffer.delete(unit, forward);
-                self.after_edit(changed, window, cx);
+                self.after_edit(changed, changed, window, cx);
             }
             Edit::Undo | Edit::Redo => {
                 let changed = if *edit == Edit::Undo {
@@ -355,7 +373,7 @@ impl Textarea {
                 } else {
                     self.buffer.redo()
                 };
-                self.after_edit(changed, window, cx);
+                self.after_edit(changed, changed, window, cx);
             }
             Edit::Newline => self.insert("\n", window, cx),
         }
@@ -363,30 +381,34 @@ impl Textarea {
 
     fn insert(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let changed = self.buffer.replace(None, text);
-        self.after_edit(changed, window, cx);
+        self.after_edit(changed, changed, window, cx);
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(geometry) = &self.geometry else {
-            return;
-        };
         window.focus(&self.focus, cx);
         window.request_virtual_keyboard();
         if self.buffer.marked_range().is_some() {
-            return;
+                self.unmark_text(window, cx);
         }
-        let (index, upstream) = geometry.hit(event.position, event.click_count == 2);
+        self.refresh_geometry(window, cx);
+        let Some(geometry) = &self.geometry else {
+            return;
+        };
+        let (index, upstream) = geometry.hit(event.position, event.click_count >= 2);
         let index = self.buffer.grapheme_at(index);
-        self.drag = Some(if event.click_count == 2 {
-            let word = self.buffer.word_at(index);
-            self.buffer.select(word.start, word.end);
+        let drag = match event.click_count {
+            0 | 1 => Drag::Character,
+            2 => Drag::Word(self.buffer.word_at(index)),
+            _ => Drag::Line(self.buffer.line_at(index)),
+        };
+        if let Drag::Word(range) | Drag::Line(range) = &drag {
+            self.buffer.select(range.start, range.end);
             self.upstream = true;
-            word
         } else {
             self.buffer.move_to(index, event.modifiers.shift);
             self.upstream = upstream;
-            index..index
-        });
+        }
+        self.drag = Some(drag);
         self.preferred_x = None;
         self.reveal_selection(window, cx);
     }
@@ -396,30 +418,37 @@ impl Textarea {
             self.drag = None;
             return;
         }
-        let (Some(start), Some(geometry)) = (&self.drag, &self.geometry) else {
+        self.refresh_geometry(window, cx);
+        let (Some(drag), Some(geometry)) = (&self.drag, &self.geometry) else {
             return;
         };
-        let (index, upstream) = geometry.hit(event.position, !start.is_empty());
+        let (index, upstream) = geometry.hit(event.position, !matches!(drag, Drag::Character));
         let index = self.buffer.grapheme_at(index);
-        if start.is_empty() {
-            self.buffer.move_to(index, true);
-            self.upstream = upstream;
-        } else if index < start.start {
-            self.buffer
-                .select(start.end, self.buffer.word_at(index).start);
-            self.upstream = false;
-        } else if index >= start.end {
-            self.buffer
-                .select(start.start, self.buffer.word_at(index).end);
-            self.upstream = true;
-        } else {
-            self.buffer.select(start.start, start.end);
-            self.upstream = true;
+        match drag {
+            Drag::Character => {
+                self.buffer.move_to(index, true);
+                self.upstream = upstream;
+            }
+            Drag::Word(start) | Drag::Line(start) => {
+                let current = if matches!(drag, Drag::Line(_)) {
+                    self.buffer.line_at(index)
+                } else {
+                    self.buffer.word_at(index)
+                };
+                let before = current.start < start.start;
+                if before {
+                    self.buffer.select(start.end, current.start);
+                } else {
+                    self.buffer.select(start.start, current.end);
+                }
+                self.upstream = !before;
+            }
         }
         self.reveal_selection(window, cx);
     }
 
-    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_geometry(window, cx);
         let Some(geometry) = &self.geometry else {
             return;
         };
@@ -432,6 +461,76 @@ impl Textarea {
             cx.notify();
         }
     }
+
+    fn visible_content(&self, p: &Palette) -> (SharedString, Vec<TextRun>, bool) {
+        let visible_text = self.buffer.text();
+        let placeholder = visible_text.is_empty();
+        let (content, color) = if placeholder {
+            (self.placeholder.clone(), quiet_color(p))
+        } else {
+            let color = if self.disabled {
+                quiet_color(p)
+            } else {
+                hsla(p.text)
+            };
+            (SharedString::from(visible_text.to_owned()), color)
+        };
+        let runs = runs(&content, color, self.buffer.marked_range());
+        (content, runs, placeholder)
+    }
+
+    fn set_geometry(&mut self, layout: Rc<Layout>, viewport: Bounds<Pixels>, placeholder: bool) {
+        let mut geometry = Geometry {
+            layout,
+            viewport,
+            scroll: self.scroll,
+            placeholder,
+        };
+        if self.reveal_caret {
+            let caret = row_height() * geometry.row_for(self.buffer.caret(), self.upstream);
+            self.scroll = self.scroll.clamp(
+                (caret + row_height() - viewport.size.height).min(caret),
+                caret,
+            );
+            self.reveal_caret = false;
+        }
+        self.scroll = self.scroll.clamp(Pixels::ZERO, geometry.max_scroll());
+        geometry.scroll = self.scroll;
+        self.geometry = Some(geometry);
+        self.geometry_dirty = false;
+    }
+
+    fn refresh_geometry(&mut self, window: &Window, cx: &App) {
+        if self.geometry_dirty
+            && let Some(previous) = &self.geometry
+        {
+            // 描画前にキーや IME から位置を聞かれたら、直近の欄の幅で本文を組み直す。
+            let viewport = previous.viewport;
+            let (content, runs, placeholder) = self.visible_content(cx.palette());
+            let layout = Rc::new(Layout::shape(
+                content,
+                &runs,
+                Some(viewport.size.width),
+                window,
+            ));
+            self.set_geometry(layout, viewport, placeholder);
+        }
+    }
+}
+
+struct DisabledText {
+    label: SharedString,
+    value: SharedString,
+    placeholder: SharedString,
+}
+
+impl DisabledText {
+    fn write(&self, node: &mut gpui::accesskit::Node) {
+        node.set_label(self.label.to_string());
+        node.set_value(self.value.to_string());
+        node.set_placeholder(self.placeholder.to_string());
+        node.set_disabled();
+    }
 }
 
 impl Render for Textarea {
@@ -442,25 +541,19 @@ impl Render for Textarea {
         // React の自動で伸びる欄と同じく、枠の幅と合わせて 4px の格子に乗せる。
         let pad_y = if compact { space::S1 } else { space::S2 } + 1.0;
         let focus = hsla(p.focus);
-        let visible_text = self.buffer.text();
-        let placeholder = visible_text.is_empty();
-        let content = if placeholder {
-            self.placeholder.clone()
-        } else {
-            SharedString::from(visible_text.to_owned())
-        };
-        let color = if placeholder || self.disabled {
-            quiet_color(&p)
-        } else {
-            hsla(p.text)
-        };
+        let (content, runs, placeholder) = self.visible_content(&p);
         let element = TextSurface {
             view: cx.entity(),
-            runs: runs(&content, color, self.buffer.marked_range()),
+            runs,
             content,
             placeholder,
             min_lines: self.min_lines,
             max_lines: self.max_lines,
+            disabled_text: self.disabled.then(|| DisabledText {
+                label: self.aria_label.clone(),
+                value: self.text().to_owned().into(),
+                placeholder: self.placeholder.clone(),
+            }),
         };
         let field = div()
             .id(("lievre-textarea", cx.entity_id()))
@@ -468,20 +561,21 @@ impl Render for Textarea {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .role(Role::MultilineTextInput)
-            .aria_label(self.aria_label.clone())
-            .aria_value(self.text().to_owned())
-            .aria_placeholder(self.placeholder.clone())
             .p(px(2.0))
             .m(px(-4.0))
             .border_2()
             .border_color(gpui::transparent_black())
             .rounded(px(radius::SM + 4.0))
+            .on_scroll(cx.listener(Self::scroll))
             .when(self.disabled, |area| {
                 area.cursor(gpui::CursorStyle::OperationNotAllowed)
             })
             .when(!self.disabled, |area| {
-                area.track_focus(&self.focus)
+                area.role(Role::MultilineTextInput)
+                    .aria_label(self.aria_label.clone())
+                    .aria_value(self.text().to_owned())
+                    .aria_placeholder(self.placeholder.clone())
+                    .track_focus(&self.focus)
                     .tab_stop(true)
                     .focus_visible(move |s| s.border_color(focus))
                     .key_context(CONTEXT)
@@ -496,7 +590,6 @@ impl Render for Textarea {
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.drag = None),
                     )
-                    .on_scroll(cx.listener(Self::scroll))
             })
             .child(
                 div()
@@ -750,6 +843,7 @@ struct TextSurface {
     placeholder: bool,
     min_lines: usize,
     max_lines: usize,
+    disabled_text: Option<DisabledText>,
 }
 
 type Measured = Rc<RefCell<Option<(Option<Pixels>, Rc<Layout>)>>>;
@@ -759,7 +853,19 @@ impl Element for TextSurface {
     type PrepaintState = ();
 
     fn id(&self) -> Option<gpui::ElementId> {
-        None
+        self.disabled_text.as_ref().map(|_| "disabled-text".into())
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        self.disabled_text
+            .as_ref()
+            .map(|_| Role::MultilineTextInput)
+    }
+
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
+        if let Some(text) = &self.disabled_text {
+            text.write(node);
+        }
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -832,23 +938,7 @@ impl Element for TextSurface {
             )),
         };
         self.view.update(cx, |view, _| {
-            let mut geometry = Geometry {
-                layout,
-                viewport: bounds,
-                scroll: view.scroll,
-                placeholder: self.placeholder,
-            };
-            if view.reveal_caret {
-                let caret = row_height() * geometry.row_for(view.buffer.caret(), view.upstream);
-                view.scroll = view.scroll.clamp(
-                    (caret + row_height() - bounds.size.height).min(caret),
-                    caret,
-                );
-                view.reveal_caret = false;
-            }
-            view.scroll = view.scroll.clamp(Pixels::ZERO, geometry.max_scroll());
-            geometry.scroll = view.scroll;
-            view.geometry = Some(geometry);
+            view.set_geometry(layout, bounds, self.placeholder)
         });
     }
 
@@ -971,8 +1061,9 @@ impl EntityInputHandler for Textarea {
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let marked = self.buffer.marked_range().is_some();
         let changed = self.buffer.unmark();
-        self.after_edit(changed, window, cx);
+        self.after_edit(changed, marked, window, cx);
     }
 
     fn replace_text_in_range(
@@ -984,7 +1075,7 @@ impl EntityInputHandler for Textarea {
     ) {
         if !self.disabled {
             let changed = self.buffer.replace(range, text);
-            self.after_edit(changed, window, cx);
+            self.after_edit(changed, true, window, cx);
         }
     }
 
@@ -998,7 +1089,7 @@ impl EntityInputHandler for Textarea {
     ) {
         if !self.disabled {
             let changed = self.buffer.mark(range, text, selected);
-            self.after_edit(changed, window, cx);
+            self.after_edit(changed, true, window, cx);
         }
     }
 
@@ -1006,9 +1097,10 @@ impl EntityInputHandler for Textarea {
         &mut self,
         range: Range<usize>,
         _: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        self.refresh_geometry(window, cx);
         let geometry = self.geometry.as_ref()?;
         let range = from_utf16(self.buffer.text(), range);
         let caret = geometry.caret(
@@ -1028,9 +1120,10 @@ impl EntityInputHandler for Textarea {
         &mut self,
         range: Range<usize>,
         _: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Vec<Bounds<Pixels>> {
+        self.refresh_geometry(window, cx);
         self.geometry
             .as_ref()
             .map(|geometry| {
@@ -1044,9 +1137,10 @@ impl EntityInputHandler for Textarea {
     fn character_index_for_point(
         &mut self,
         point: Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Option<usize> {
+        self.refresh_geometry(window, cx);
         let geometry = self.geometry.as_ref()?;
         geometry.viewport.contains(&point).then(|| {
             let (index, _) = geometry.hit(point, false);
@@ -1059,6 +1153,21 @@ impl EntityInputHandler for Textarea {
 mod tests {
     use super::*;
     use crate::tokens::SCHEMES;
+
+    #[test]
+    fn disabled_field_exposes_native_accessibility_state_and_caller_text() {
+        let mut node = gpui::accesskit::Node::new(Role::MultilineTextInput);
+        DisabledText {
+            label: "Comment".into(),
+            value: "Saved".into(),
+            placeholder: "Write here".into(),
+        }
+        .write(&mut node);
+        assert!(node.is_disabled());
+        assert_eq!(node.label(), Some("Comment"));
+        assert_eq!(node.value(), Some("Saved"));
+        assert_eq!(node.placeholder(), Some("Write here"));
+    }
 
     #[test]
     fn textarea_colors_have_contrast() {

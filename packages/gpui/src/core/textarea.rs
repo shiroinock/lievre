@@ -302,6 +302,13 @@ impl Buffer {
         start..start
     }
 
+    /// バイト位置を含む論理行。末尾に改行があれば範囲に含める。
+    pub fn line_at(&self, index: usize) -> Range<usize> {
+        let index = self.text().floor_char_boundary(index);
+        let end = self.line_edge(index, true);
+        self.line_edge(index, false)..(end + 1).min(self.text().len())
+    }
+
     fn graphemes(&self) -> impl Iterator<Item = usize> + '_ {
         GraphemeClusterSegmenter::new().segment_str(self.text())
     }
