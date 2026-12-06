@@ -258,7 +258,7 @@ pub struct Gallery {
     tab: usize,
     file_tab: usize,
     many_tab: usize,
-    segment: [usize; 2],
+    segment: [usize; 3],
     file: usize,
     trusted: bool,
     textareas: Vec<Entity<Textarea>>,
@@ -279,7 +279,7 @@ impl Gallery {
             tab: 1,
             file_tab: 0,
             many_tab: 14,
-            segment: [1, 0],
+            segment: [1, 0, 0],
             file: 0,
             trusted: false,
             textareas: Vec::new(),
@@ -357,6 +357,10 @@ impl Gallery {
         let split = cx.new(|cx| {
             let mut view = SplitDiff::new(diff, cx);
             view.show_hunks(true, cx);
+            view.set_headers(
+                Some(("a1b2c3d 前回の表示".into(), "e4f5g6h 表示中".into())),
+                cx,
+            );
             view.set_comment_label("この hunk にコメントを書く", cx);
             view.set_viewed(viewed, cx);
             view
@@ -699,6 +703,16 @@ fn components(gallery: &Gallery, view: Entity<Gallery>, cx: &App) -> impl IntoEl
                             &["全部", "未読", "済"],
                             Size::Sm,
                         )),
+                )
+                .child(
+                    segmented(
+                        gallery,
+                        view.clone(),
+                        2,
+                        &["全部", "下書き", "公開済み"],
+                        Size::Sm,
+                    )
+                    .disabled_items([1]),
                 ),
         )
         .child(
@@ -787,7 +801,7 @@ fn segmented(
 ) -> SegmentedControl {
     SegmentedControl::new(
         SharedString::from(format!("segmented-{slot}")),
-        ["見せ方", "絞り込み"][slot],
+        ["見せ方", "絞り込み", "コメントの状態"][slot],
         items.iter().copied(),
         gallery.segment[slot],
     )

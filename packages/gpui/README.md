@@ -166,6 +166,10 @@ SegmentedControl::new("layout", "見せ方", ["1列", "左右"], selected)
     .on_select(move |index, window, cx| { /* 選んだ見せ方に替える */ });
 ```
 
+`SegmentedControl::disabled_items([1])` は、0 始まりの番号で選べない項目を指定します。矢印キーはその項目を飛ばし、選択中の項目が無効なら Tab は最初の有効な項目に止まります。
+
+`SplitDiff::set_headers(Some((left, right)), cx)` で、左右の欄にそろう見出しを差分の上に表示します。既定の `None` では見出しを表示しません。
+
 `set_comment_label` は、溝の `+` の読み上げ名とツールチップを設定します。未設定か空白なら `+` は出ません。クリック、Space、Enter で、対応する `UnifiedDiffEvent::Comment { hunk }` または `SplitDiffEvent::Comment { hunk }` が出ます。
 
 スレッドや入力欄は `set_blocks(Vec<Block>, cx)` で行の下に差し込みます。段の表示や入力に使う状態は呼び出し側に持たせます。

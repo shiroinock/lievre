@@ -2589,6 +2589,88 @@ fn split_diff(bench: &mut Bench, rows: &mut Vec<Row>) {
     }
 }
 
+/// 見出しは溝の有無にかかわらず差分行の欄とそろい、一覧の高さから1行ぶんだけ使う。
+fn split_headers(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let diff = lievre_gpui::core::diff::diff("base\n", "head\n", 3);
+    let border = hsla(SCHEMES[0].paper.border);
+    for hunks in [false, true] {
+        let view = bench.cx.new(|cx| {
+            let mut view = SplitDiff::new(diff.clone(), cx);
+            view.show_hunks(hunks, cx);
+            view.set_headers(Some(("base".into(), "head".into())), cx);
+            view
+        });
+        let draw = {
+            let view = view.clone();
+            move |_: &mut Window, _: &mut App| {
+                div()
+                    .w(px(721.0))
+                    .h(px(240.0))
+                    .child(view.clone())
+                    .into_any_element()
+            }
+        };
+        let shot = bench.shoot(draw.clone());
+        let frame = inner(&largest(&shot.quads).expect("SplitDiff の枠"));
+        let list_height = |bench: &mut Bench| {
+            bench.cx.update(|_, cx| {
+                let scroll = view.read(cx).scroll.0.borrow();
+                f32::from(scroll.last_item_size.expect("一覧の寸法").item.height)
+            })
+        };
+        let mut problems = Vec::new();
+        let header_top = frame.origin.y;
+        let first_row_top = header_top + ROW;
+        let left = |side| frame.origin.x + split::column_left(frame.size.width, hunks, side);
+        let divider_x = left(Side::Right) - split::DIVIDER;
+        for (name, top, height) in [
+            ("見出し", header_top, ROW - 1.0),
+            ("差分行", first_row_top, ROW),
+        ] {
+            let aligned = shot.quads.iter().any(|q| {
+                q.color == Some(border)
+                    && (q.bounds.origin.x - divider_x).abs() <= 0.5
+                    && (q.bounds.origin.y - top).abs() <= 0.5
+                    && q.bounds.size.width == split::DIVIDER
+                    && q.bounds.size.height == height
+            });
+            if !aligned {
+                problems.push(format!("{name}の仕切りが x={divider_x}px に無い"));
+            }
+        }
+        for side in Side::BOTH {
+            let label_x = left(side) + tokens::space::S2;
+            if !shot.lines.iter().any(|line| {
+                (line.left - label_x).abs() <= 0.5
+                    && line.underline > header_top
+                    && line.underline < first_row_top
+            }) {
+                problems.push(format!("{side:?} の見出しが x={label_x}px に無い"));
+            }
+        }
+        if (list_height(bench) - (frame.size.height - ROW)).abs() > 0.5 {
+            problems.push("見出しの下に一覧が収まっていない".into());
+        }
+        bench
+            .cx
+            .update(|_, cx| view.update(cx, |view, cx| view.set_headers(None, cx)));
+        bench.shoot(draw);
+        if (list_height(bench) - frame.size.height).abs() > 0.5 {
+            problems.push("見出しを消したあと一覧が枠いっぱいに戻らない".into());
+        }
+        let gutter = if hunks { "溝あり" } else { "溝なし" };
+        rows.push(Row {
+            name: format!("SplitDiff 見出し {gutter}"),
+            height: ROW,
+            l: 0.0,
+            r: 0.0,
+            t: 0.0,
+            b: 0.0,
+            problems,
+        });
+    }
+}
+
 /// 長い差分を左右で流す：溝の箱の上でも流れ、差分の行へ送ると、その行を描く行が一番上に来る。
 /// 見た印は、1列で付けたものを渡すと同じになる。
 fn split_scroll(bench: &mut Bench, rows: &mut Vec<Row>) {
@@ -3160,6 +3242,7 @@ fn main() -> ExitCode {
     unified_diff(&mut bench, &mut rows);
     unified_scroll_over_gutter(&mut bench, &mut rows);
     split_diff(&mut bench, &mut rows);
+    split_headers(&mut bench, &mut rows);
     split_scroll(&mut bench, &mut rows);
     headings(&mut bench, &mut rows);
 
