@@ -29,10 +29,12 @@ use super::diff::{
     BlockLayer, Blocks, GUTTER, ROW, SIGN, Sheet, band_cell, code_cell, frame, number_cell,
     number_width, row_ground, selection_keys, sign_cell, split_columns,
 };
-use super::{ActiveTheme, hover, hsla};
+use super::{ActiveTheme, hover, hsla, sans};
 use crate::core::code::{Position, Selection, Tabs};
 use crate::core::diff::{self, FileDiff, SplitRow};
+use crate::core::line;
 use crate::core::syntax::{Span, Syntax};
+use crate::tokens::{Palette, space, text, weight};
 
 pub use crate::core::diff::Side;
 
@@ -82,6 +84,7 @@ struct Pairs {
 
 pub struct SplitDiff {
     sheet: Sheet,
+    headers: Option<(SharedString, SharedString)>,
     pairs: Arc<Pairs>,
     blocks: Rc<Blocks>,
     /// The selection and the column it is in.
@@ -110,6 +113,7 @@ impl SplitDiff {
     pub fn new(diff: FileDiff, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             sheet: Sheet::default(),
+            headers: None,
             pairs: Arc::default(),
             blocks: Rc::new(Blocks::new(Vec::new(), 0, Some)),
             selection: None,
@@ -174,6 +178,17 @@ impl SplitDiff {
     /// [`Self::set_comment_label`], a "+" at its top.
     pub fn show_hunks(&mut self, show: bool, cx: &mut Context<Self>) {
         self.sheet.hunks = show;
+        cx.notify();
+    }
+
+    /// Sets the left and right column headers above the scrolling rows. `None` hides the header
+    /// row and is the default.
+    pub fn set_headers(
+        &mut self,
+        headers: Option<(SharedString, SharedString)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.headers = headers;
         cx.notify();
     }
 
@@ -424,7 +439,7 @@ fn split_row(
     view: &gpui::Entity<SplitDiff>,
     sheet: &Sheet,
     pairs: &Pairs,
-    p: &crate::tokens::Palette,
+    p: &Palette,
     selection: Option<(Side, Selection)>,
     at: usize,
     targets: &hover::Targets<Side>,
@@ -505,6 +520,31 @@ fn split_row(
         .child(split_columns(p, left, right))
 }
 
+fn header_row(p: &Palette, hunks: bool, left: SharedString, right: SharedString) -> Div {
+    let label = |text| {
+        div()
+            .flex()
+            .items_center()
+            .px(px(space::S2))
+            .child(div().flex_1().min_w_0().truncate().child(text))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .w_full()
+        .h(px(ROW))
+        .border_b_1()
+        .border_color(hsla(p.border))
+        .font(sans(weight::REGULAR))
+        .text_size(px(text::SM))
+        .line_height(px(line::tight(text::SM)))
+        .text_color(hsla(p.muted))
+        // A press on the labels must not focus the diff through its surrounding frame.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .when(hunks, |row| row.child(band_cell(p, None, &[])))
+        .child(split_columns(p, label(left), label(right)))
+}
+
 impl Render for SplitDiff {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
@@ -547,7 +587,11 @@ impl Render for SplitDiff {
             })
         })
         .track_scroll(&self.scroll)
-        .size_full();
+        .when_else(
+            self.headers.is_some(),
+            |list| list.w_full().flex_1().min_h_0(),
+            |list| list.size_full(),
+        );
         frame(
             &p,
             "split-diff",
@@ -566,6 +610,12 @@ impl Render for SplitDiff {
             cx.listener(|this, _, _, _| this.release()),
         )
         .child(listener)
+        .when_some(self.headers.clone(), |frame, (left, right)| {
+            frame
+                .flex()
+                .flex_col()
+                .child(header_row(&p, self.sheet.hunks, left, right))
+        })
         .child(list)
     }
 }

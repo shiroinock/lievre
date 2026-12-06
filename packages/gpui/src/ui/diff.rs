@@ -55,7 +55,7 @@ pub struct Block {
     pub render: BlockRender,
 }
 
-/// The same column widths for text rows, block backgrounds and block contents.
+/// The same column widths for text rows, headers, block backgrounds and block contents.
 pub(crate) fn split_columns(p: &Palette, left: Div, right: Div) -> Div {
     div()
         .flex()
