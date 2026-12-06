@@ -159,7 +159,9 @@ impl RenderOnce for SegmentedControl {
                     } else {
                         gpui::Toggled::False
                     })
-                    .when(!disabled, |el| el.track_focus(&focus[i]))
+                    // Kept tracked even when disabled, so the keys still work if the focus is on it as it
+                    // becomes disabled; it is no Tab stop and cannot be clicked.
+                    .track_focus(&focus[i])
                     .flex_none()
                     // The focus ring: 2px around the item's 1px edge, 2px away from it.
                     .p(px(2.0))
