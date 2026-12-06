@@ -4,7 +4,7 @@
 //!
 //! Choosing is the caller's (controlled, as `selected` on Tabs): `on_select` hands over the index
 //! of the item pressed, or chosen with the keys. As the React side's SegmentedControl: ← → ↑ ↓
-//! Home End move the focus, and Enter / Space chooses the focused item. The chosen item is the
+//! Home End move the focus (disabling single items is GPUI-only), and Enter / Space chooses the focused item. The chosen item is the
 //! Tab stop when enabled; otherwise the first enabled item is. Screen readers read a radio group.
 use std::rc::Rc;
 
@@ -18,6 +18,10 @@ use super::tabs::key_target;
 use super::{ActiveTheme, hsla, sans};
 use crate::core::line;
 use crate::tokens::{radius, space, weight};
+
+/// Read after the name and state of a disabled item: AccessKit's disabled state has no setter in
+/// gpui's element API, so it is said in words (as Checkbox does).
+const DISABLED: &str = "押せない";
 
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -145,6 +149,7 @@ impl RenderOnce for SegmentedControl {
                 let selected = i == selected_index;
                 let disabled = disabled[i];
                 let (bg, border, fg) = match (selected, disabled) {
+                    // A chosen item that is disabled keeps the accent edge and bold, but is sunken and muted.
                     (true, true) => (p.surface_sunken, p.accent, p.muted),
                     (false, true) => (p.surface_sunken, p.border, p.muted),
                     (true, false) => (p.selected, p.accent, p.text),
@@ -162,6 +167,14 @@ impl RenderOnce for SegmentedControl {
                     // Kept tracked even when disabled, so the keys still work if the focus is on it as it
                     // becomes disabled; it is no Tab stop and cannot be clicked.
                     .track_focus(&focus[i])
+                    .when(disabled, |el| {
+                        // A press must not move the focus here (tracked elements take it).
+                        el.aria_description(DISABLED)
+                            .cursor(gpui::CursorStyle::OperationNotAllowed)
+                            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                                window.prevent_default()
+                            })
+                    })
                     .flex_none()
                     // The focus ring: 2px around the item's 1px edge, 2px away from it.
                     .p(px(2.0))
