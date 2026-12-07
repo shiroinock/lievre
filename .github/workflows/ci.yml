@@ -119,6 +119,18 @@ jobs:
       - if: steps.changed.outputs.build == 'true'
         uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
+      # The store is restored on every run but saved only on main (a PR cannot write the cache that
+      # main and other PRs read). The key follows the lock files; a miss falls back to the newest
+      # cache with the same prefix.
+      - name: Nix store cache
+        if: steps.changed.outputs.build == 'true'
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-gpui-${{ matrix.system }}-${{ hashFiles('flake.nix', 'flake.lock', '**/Cargo.lock') }}
+          restore-prefixes-first-match: nix-gpui-${{ matrix.system }}-
+          gc-max-store-size-linux: 5G
+          save: ${{ github.ref == 'refs/heads/main' }}
+
       - name: lievre-gpui を作って試験する
         if: steps.changed.outputs.build == 'true'
         env:
