@@ -14,4 +14,5 @@ pub mod schemes;
 pub mod syntax;
 pub mod textarea;
 pub mod theme;
+pub mod thread;
 pub mod tracking;

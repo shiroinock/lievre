@@ -16,6 +16,7 @@ pub mod status_bar;
 pub mod tabs;
 pub mod text;
 pub mod textarea;
+pub mod thread_card;
 pub mod tracked;
 pub mod unified;
 

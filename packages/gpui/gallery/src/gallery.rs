@@ -2,8 +2,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, canvas, div, point, px,
+    App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
 };
 
 use crate::samples;
@@ -28,6 +28,7 @@ use lievre_gpui::ui::status_bar::{KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize, Text, TextSize};
 use lievre_gpui::ui::textarea::Textarea;
+use lievre_gpui::ui::thread_card::{ThreadCard, ThreadCardEvent};
 use lievre_gpui::ui::tracked::Tracked;
 use lievre_gpui::ui::unified::{UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{ActiveTheme, hsla, mono, sans, sans_palt};
@@ -42,6 +43,7 @@ pub enum Page {
     Split,
     Prose,
     ProseLong,
+    Thread,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -59,6 +61,7 @@ impl Page {
             Page::Split => "split",
             Page::Prose => "prose",
             Page::ProseLong => "prose-long",
+            Page::Thread => "thread",
         }
     }
     pub fn size(&self) -> (f32, f32) {
@@ -68,6 +71,7 @@ impl Page {
             Page::Diff => (1200.0, 840.0),
             Page::Code | Page::Unified | Page::Split => (1200.0, 760.0),
             Page::Prose | Page::ProseLong => (800.0, 680.0),
+            Page::Thread => (1200.0, 780.0),
         }
     }
 }
@@ -269,6 +273,8 @@ pub struct Gallery {
     trusted: bool,
     textareas: Vec<Entity<Textarea>>,
     prose: Option<Entity<ProseView>>,
+    thread_reply: Option<Entity<Textarea>>,
+    selected_thread: String,
 }
 
 impl Gallery {
@@ -291,6 +297,8 @@ impl Gallery {
             trusted: false,
             textareas: Vec::new(),
             prose: None,
+            thread_reply: None,
+            selected_thread: "date-open".into(),
         };
         match page {
             Page::Components => gallery.open_textareas(window, cx),
@@ -303,6 +311,14 @@ impl Gallery {
             Page::Unified => gallery.open_long(Layout::Unified, cx),
             Page::Split => gallery.open_long(Layout::Split, cx),
             Page::Prose | Page::ProseLong => gallery.open_prose(page == Page::ProseLong, cx),
+            Page::Thread => {
+                gallery.thread_reply = Some(cx.new(|cx| {
+                    Textarea::new("スレッドへの返事", cx)
+                        .min_lines(2)
+                        .max_lines(4)
+                        .placeholder("返事を書く")
+                }));
+            }
         }
         gallery
     }
@@ -322,6 +338,60 @@ impl Gallery {
         .detach();
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         self.prose = Some(view);
+    }
+
+    fn thread_page(&self, cx: &Context<Self>) -> impl IntoElement {
+        let cards = samples::threads()
+            .into_iter()
+            .enumerate()
+            .map(|(index, data)| {
+                let selected = self.selected_thread == data.id;
+                let click = cx.listener(|this, event: &ThreadCardEvent, _, cx| {
+                    let ThreadCardEvent::Clicked { id } = event;
+                    this.selected_thread.clone_from(id);
+                    cx.notify();
+                });
+                let mut card = ThreadCard::new(("date-thread", index), data)
+                    .selected(selected)
+                    .on_click(click);
+                if index == 1
+                    && let Some(reply) = &self.thread_reply
+                {
+                    card = card.footer(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::S2))
+                            .child(reply.clone())
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .child(Button::new("send-reply", "送る").size(Size::Sm)),
+                            ),
+                    );
+                }
+                div().flex_1().min_w_0().child(card)
+            });
+        div()
+            .id("thread-page")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S4))
+                    .child(Heading::new("example-app の日付処理").size(HeadingSize::Minor))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(space::S4))
+                            .children(cards),
+                    ),
+            )
     }
 
     fn prose_page(&self, cx: &App) -> impl IntoElement {
@@ -1289,6 +1359,7 @@ impl Render for Gallery {
             Page::Code => self.code_page(cx).into_any_element(),
             Page::Unified | Page::Split => self.long_page(cx.entity(), cx).into_any_element(),
             Page::Prose | Page::ProseLong => self.prose_page(cx).into_any_element(),
+            Page::Thread => self.thread_page(cx).into_any_element(),
         };
         div()
             .size_full()

@@ -1,6 +1,6 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long|thread]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
@@ -10,6 +10,7 @@
 //!   lievre-gpui-gallery --page split [--measure]
 //!                                              the same diff side by side, in SplitDiff
 //!   lievre-gpui-gallery --page prose|prose-long [--measure]
+//!   lievre-gpui-gallery --page thread [--measure]
 //!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture; --page で絞れる)
@@ -65,9 +66,10 @@ fn args() -> Result<Args, String> {
                     "split" => Page::Split,
                     "prose" => Page::Prose,
                     "prose-long" => Page::ProseLong,
+                    "thread" => Page::Thread,
                     v => {
                         return Err(format!(
-                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long のどれか"
+                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long・thread のどれか"
                         ));
                     }
                 });
@@ -186,6 +188,7 @@ mod capture {
             Page::Split,
             Page::Prose,
             Page::ProseLong,
+            Page::Thread,
         ] {
             if only.is_some_and(|only| page != only) {
                 continue;
