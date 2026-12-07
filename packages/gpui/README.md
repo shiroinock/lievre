@@ -106,7 +106,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
 - `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
-- `--page components|popover|diff|code|unified|split|prose|prose-long`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。 `prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示します。
+- `--page components|popover|diff|code|unified|split|prose|prose-long`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。`prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示する。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
 
@@ -155,11 +155,11 @@ let view = cx.new(|cx| {
 });
 ```
 
-本文をドラッグすると範囲を、ダブルクリックで語を、トリプルクリックで段落を選びます。選択を確定すると `ProseViewEvent::Selected { range }` を出します。`selected_range()` でも選択中の範囲を読めます。範囲は元の Markdown の UTF-8 バイトです。表示した字が選択の両端を決めます。間に挟まった Markdown の記号や改行は範囲に含まれます。⌘A と ⌘C（Linux・Windows は Ctrl+A と Ctrl+C）は、画面外も含めて元の Markdown を選び、そのままコピーします。
+本文をドラッグすると範囲を、ダブルクリックで語を、トリプルクリックで段落を選びます。選択を確定すると `ProseViewEvent::Selected { range }` を出します。選択を解除すると `ProseViewEvent::Cleared` を出します。`selected_range()` でも選択中の範囲を読めます。範囲は元の Markdown の UTF-8 バイトです。表示した字が選択の両端を決めます。間に挟まった Markdown の記号や改行は範囲に含まれます。⌘A と ⌘C（Linux・Windows は Ctrl+A と Ctrl+C）は、画面外も含めて元の Markdown を選び、そのままコピーします。
 
 印が重なった場所は地色が濃くなります。本文の印か余白の番号を押すと `ProseViewEvent::MarkClicked { id }` を出します。重なった本文を押したときは、強調中の印を優先します。呼び出し側で `set_marks` と `set_active_mark` を使って印と強調を更新できます。
 
-見出し、段落、箇条書き、引用、フェンス付きコードを表示します。行内の `**強調**`・`__強調__`・インラインコード・リンクを解釈します。表と入れ子のブロックは未対応です。本文は GPUI の ICU で折り返し、続く約物は Lievre Sans の `halt` で詰めます。高さを測って控え、見えるブロックだけを描きます。
+見出し、段落、箇条書き、引用、フェンス付きコード、水平線（`---`）を表示します。行内の `**強調**`・`__強調__`・インラインコード・リンクを解釈します。表と入れ子のブロックは未対応です。本文は GPUI の ICU で折り返し、続く約物は Lievre Sans の `halt` で詰めます。高さを測って控え、見えるブロックだけを描きます。
 
 ## 下の帯と hover
 

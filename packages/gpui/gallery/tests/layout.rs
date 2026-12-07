@@ -3227,6 +3227,7 @@ fn main() -> ExitCode {
     }
     if std::env::args().any(|arg| arg == "--prose") {
         prose_view(&mut bench, &mut rows);
+        prose_selection_regressions(&mut bench);
         return report(&rows);
     }
     buttons(&mut bench, &mut rows);
@@ -3248,6 +3249,7 @@ fn main() -> ExitCode {
     textareas(&mut bench, &mut rows);
     textarea_editing_regressions(&mut bench);
     prose_view(&mut bench, &mut rows);
+    prose_selection_regressions(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -3467,6 +3469,112 @@ fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
         bench.cx.update(|_, cx| view.read(cx).selected_range()),
         Some(0..source.len())
     );
+}
+
+fn prose_selection_regressions(bench: &mut Bench) {
+    let source = format!("日付を確認。\n---\n\n{}", "日付を確認。\n\n".repeat(39));
+    let view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-drag", source.clone().into(), cx));
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&view, {
+            let events = events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(240.0))
+                .h(px(138.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let shot = bench.shoot(draw.clone());
+    let frame = shot
+        .quads
+        .iter()
+        .find(|q| q.bounds.size == size(240.0, 138.0))
+        .unwrap()
+        .bounds;
+    let at = |x, y| gpui::point(px(frame.left() + x), px(frame.top() + y));
+    assert!(
+        shot.quads.iter().any(|quad| {
+            quad.bounds.size.height == 1.0
+                && (quad.bounds.left() - frame.left() - tokens::space::S6).abs() <= TOL_X
+                && (frame.right() - quad.bounds.right() - tokens::space::S6).abs() <= TOL_X
+        }),
+        "水平線は本文と同じ左右の余白を取る"
+    );
+    let row = line::body(text::BASE);
+    let body = at(28.0, tokens::space::S6 + row / 2.0);
+    let outside = at(100.0, 158.0);
+    let button = gpui::MouseButton::Left;
+    let mods = gpui::Modifiers::default();
+    let selected = |bench: &mut Bench| bench.cx.update(|_, cx| view.read(cx).selected_range());
+
+    // 部品の外へ出た移動を受け取り、動きが止まってからも選択を伸ばす。
+    bench.cx.simulate_mouse_down(body, button, mods);
+    bench.cx.simulate_mouse_move(outside, button, mods);
+    let initially = selected(bench).expect("部品の外への移動で選択する");
+    for _ in 0..12 {
+        bench
+            .cx
+            .background_executor
+            .advance_clock(std::time::Duration::from_millis(16));
+        bench.shoot(draw.clone());
+    }
+    let extended = selected(bench).unwrap();
+    assert!(
+        extended.end > initially.end,
+        "ポインターが止まってもスクロールする"
+    );
+    bench.cx.simulate_mouse_up(outside, button, mods);
+    let confirmed = selected(bench).unwrap();
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::Selected {
+            range: confirmed.clone()
+        })
+    );
+    bench
+        .cx
+        .background_executor
+        .advance_clock(std::time::Duration::from_millis(80));
+    bench.shoot(draw.clone());
+    assert_eq!(selected(bench), Some(confirmed));
+
+    // 選択の解除は一度だけ伝える。
+    for expected in [Some(ProseViewEvent::Cleared), None] {
+        bench.cx.simulate_mouse_down(body, button, mods);
+        bench.cx.simulate_mouse_up(body, button, mods);
+        assert_eq!(events.borrow_mut().pop(), expected);
+        assert_eq!(selected(bench), None);
+    }
+
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: body,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(320.0))),
+        ..Default::default()
+    });
+    bench.shoot(draw);
+    let after_line = at(200.0, tokens::space::S6 + row / 2.0);
+    let gap = at(28.0, tokens::space::S6 + row + tokens::space::S1);
+    for position in [after_line, gap] {
+        bench.cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            button,
+            click_count: 2,
+            ..Default::default()
+        });
+        bench.cx.simulate_mouse_up(position, button, mods);
+        assert_eq!(selected(bench), None);
+        assert!(events.borrow().is_empty());
+    }
 }
 
 fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {

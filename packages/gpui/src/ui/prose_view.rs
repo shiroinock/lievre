@@ -1,13 +1,14 @@
 //! Markdown の本文を読み、元のバイト範囲を選ぶための部品。
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 use gpui::{
-    App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element,
-    ElementId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, ListAlignment,
-    ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Point, Render, ShapedLine, SharedString, Style, Styled, TextAlign, TextRun, UnderlineStyle,
-    Window, WrappedLine, actions, div, fill, list, point, px, relative, size,
+    App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase,
+    Element, ElementId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox,
+    HitboxBehavior, Hsla, InspectorElementId, InteractiveElement, IntoElement, KeyBinding,
+    LayoutId, ListAlignment, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Point, Render, ShapedLine, SharedString, Style, Styled, Task, TextAlign,
+    TextRun, UnderlineStyle, Window, WrappedLine, actions, canvas, div, fill, list, point, px,
+    relative, size,
 };
 
 use super::{ActiveTheme, hsla, mono, sans, sans_halt};
@@ -45,6 +46,8 @@ pub fn init(cx: &mut App) {
 pub enum ProseViewEvent {
     /// 選択を確定した。範囲は元の Markdown の UTF-8 バイト。
     Selected { range: Range<usize> },
+    /// 確定していた選択を解除した。
+    Cleared,
     /// 本文の印か余白の番号を押した。
     MarkClicked { id: u64 },
 }
@@ -55,6 +58,8 @@ type Visible = Rc<RefCell<Vec<VisibleBlock>>>;
 struct Drag {
     anchor: Position,
     mark: Option<u64>,
+    pointer: Point<Pixels>,
+    had_selection: bool,
 }
 
 /// 折り返す本文と範囲の印。高さは GPUI の可変高リストが測って控える。
@@ -67,6 +72,7 @@ pub struct ProseView {
     active_mark: Option<u64>,
     selection: Option<Range<usize>>,
     drag: Option<Drag>,
+    autoscroll: Option<Task<()>>,
     pressed_mark: Option<u64>,
     visible: Visible,
     list: ListState,
@@ -96,6 +102,7 @@ impl ProseView {
             active_mark: None,
             selection: None,
             drag: None,
+            autoscroll: None,
             pressed_mark: None,
             visible: Visible::default(),
             body_size: None,
@@ -165,9 +172,11 @@ impl ProseView {
         }
     }
 
-    fn emit_selection(&self, cx: &mut Context<Self>) {
+    fn emit_selection(&self, had_selection: bool, cx: &mut Context<Self>) {
         if let Some(range) = self.selected_range() {
             cx.emit(ProseViewEvent::Selected { range });
+        } else if had_selection {
+            cx.emit(ProseViewEvent::Cleared);
         }
     }
 
@@ -179,12 +188,13 @@ impl ProseView {
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
+        self.autoscroll = None;
         self.pressed_mark = None;
         self.select(
             (!self.source.is_empty()).then_some(0..self.source.len()),
             cx,
         );
-        self.emit_selection(cx);
+        self.emit_selection(false, cx);
     }
 
     fn number_at(&self, at: Point<Pixels>) -> Option<u64> {
@@ -199,15 +209,7 @@ impl ProseView {
     fn text_mark_at(&self, at: Point<Pixels>) -> Option<u64> {
         let visible = self.visible.borrow();
         let block = block_at(&visible, at)?;
-        let local = at - block.origin;
-        let row = block
-            .layout
-            .rows
-            .get((local.y / block.row_height) as usize)?;
-        let byte = block.layout.hit(local, block.row_height, true);
-        if !block.text_bounds.contains(&at) || byte >= row.range.end {
-            return None;
-        }
+        let byte = block.character_at(at)?;
         self.marks[block.index]
             .iter()
             .rev()
@@ -222,39 +224,55 @@ impl ProseView {
         let offset = at - block.origin;
         Some(Position {
             block: block.index,
-            byte: block.layout.hit(offset, block.row_height, character),
+            byte: if character {
+                block.character_at(at)?
+            } else {
+                block.layout.hit(offset, block.row_height)
+            },
         })
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         self.drag = None;
+        self.autoscroll = None;
         self.pressed_mark = self.number_at(event.position);
         if self.pressed_mark.is_some() {
             return;
         }
-        let Some(at) = self.position_at(event.position, event.click_count == 2) else {
+        let had_selection = self.selection.is_some();
+        let at = self.position_at(event.position, event.click_count == 2);
+        if event.click_count <= 1
+            && let Some(anchor) = at
+        {
+            self.drag = Some(Drag {
+                anchor,
+                mark: self.text_mark_at(event.position),
+                pointer: event.position,
+                had_selection,
+            });
+            self.select(None, cx);
             return;
-        };
-        let block = &self.blocks[at.block];
-        let selection = match event.click_count {
-            0 | 1 => {
-                self.drag = Some(Drag {
-                    anchor: at,
-                    mark: self.text_mark_at(event.position),
-                });
-                None
-            }
-            2 => block.source_range(word_at(&block.text, at.byte)),
-            _ => Some(block.source_extent()),
-        };
-        self.select(selection, cx);
-        if event.click_count > 1 {
-            self.emit_selection(cx);
         }
+        let selection = at.and_then(|at| {
+            let block = &self.blocks[at.block];
+            match event.click_count {
+                2 => block.source_range(word_at(&block.text, at.byte)),
+                3.. => Some(block.source_extent()),
+                _ => None,
+            }
+        });
+        self.select(selection, cx);
+        self.emit_selection(had_selection, cx);
     }
 
-    fn extend(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn extend(&mut self, mut at: Point<Pixels>, cx: &mut Context<Self>) {
+        let viewport = self.list.viewport_bounds();
+        if viewport.size.height <= Pixels::ZERO {
+            return;
+        }
+        let bottom = (viewport.bottom() - px(0.01)).max(viewport.top());
+        at.y = at.y.clamp(viewport.top(), bottom);
         if let Some(drag) = self.drag
             && let Some(end) = self.position_at(at, false)
         {
@@ -262,26 +280,49 @@ impl ProseView {
         }
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.pressed_button == Some(MouseButton::Left) && self.drag.is_some() {
-            self.extend(event.position, cx);
-            let viewport = self.list.viewport_bounds();
-            let edge = px(space::S2);
-            let scroll = if event.position.y < viewport.top() + edge {
-                -edge
-            } else if event.position.y > viewport.bottom() - edge {
-                edge
-            } else {
-                Pixels::ZERO
-            };
-            if scroll != Pixels::ZERO {
-                self.list.scroll_by(scroll);
-                cx.notify();
-            }
+    fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = &mut self.drag else { return };
+        if event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        drag.pointer = event.position;
+        self.extend(event.position, cx);
+        if edge_scroll(self.list.viewport_bounds(), event.position.y) == Pixels::ZERO {
+            self.autoscroll = None;
+        } else if self.autoscroll.is_none() {
+            self.autoscroll = Some(cx.spawn_in(window, async move |view, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    if !matches!(
+                        cx.update(|_, cx| view.update(cx, Self::scroll_tick)),
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    fn scroll_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag else { return };
+        // 前回の送りで見えるようになった行まで選択を伸ばす。
+        self.extend(drag.pointer, cx);
+        let viewport = self.list.viewport_bounds();
+        let distance = edge_scroll(viewport, drag.pointer.y);
+        let offset = -self.list.scroll_px_offset_for_scrollbar().y;
+        let max = self.list.max_offset_for_scrollbar().y;
+        let distance = (offset + distance).clamp(Pixels::ZERO, max) - offset;
+        if distance != Pixels::ZERO {
+            self.list.scroll_by(distance);
+            cx.notify();
         }
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.autoscroll = None;
         let viewport = self.list.viewport_bounds();
         if let Some(id) = self.pressed_mark.take()
             && viewport.contains(&event.position)
@@ -298,10 +339,20 @@ impl ProseView {
                 && self.text_mark_at(event.position) == Some(id)
             {
                 cx.emit(ProseViewEvent::MarkClicked { id });
-            } else {
-                self.emit_selection(cx);
             }
+            self.emit_selection(drag.had_selection, cx);
         }
+    }
+}
+
+fn edge_scroll(viewport: Bounds<Pixels>, y: Pixels) -> Pixels {
+    let edge = px(space::S2).min(viewport.size.height / 2.0);
+    if y < viewport.top() + edge {
+        -edge
+    } else if y > viewport.bottom() - edge {
+        edge
+    } else {
+        Pixels::ZERO
     }
 }
 
@@ -322,7 +373,17 @@ impl Render for ProseView {
         let selection = self.selection.clone();
         let active_mark = self.active_mark;
         let gutter = self.gutter;
-        let list = list(self.list.clone(), move |index, _, _| {
+        let list = list(self.list.clone(), move |index, _, cx| {
+            if let Kind::Rule(_) = blocks[index].kind {
+                return div()
+                    .w_full()
+                    .flex_col()
+                    .pl(px(PADDING) + gutter)
+                    .pr(px(PADDING))
+                    .pb(px(space::S2))
+                    .child(div().h(px(1.0)).bg(hsla(cx.palette().border)))
+                    .into_any_element();
+            }
             Paragraph {
                 index,
                 blocks: blocks.clone(),
@@ -339,6 +400,28 @@ impl Render for ProseView {
         .size_full()
         .py(px(PADDING));
 
+        let view = cx.entity();
+        let mouse = canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                let drag_view = view.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture && drag_view.read(cx).drag.is_some() {
+                        drag_view.update(cx, |view, cx| view.mouse_move(event, window, cx));
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                        let state = view.read(cx);
+                        if state.drag.is_some() || state.pressed_mark.is_some() {
+                            view.update(cx, |view, cx| view.mouse_up(event, window, cx));
+                        }
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0();
         div()
             .id(self.id.clone())
             .size_full()
@@ -349,9 +432,7 @@ impl Render for ProseView {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::select_all))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .child(mouse)
             .child(list)
     }
 }
@@ -373,6 +454,28 @@ struct VisibleBlock {
     row_height: Pixels,
     layout: Rc<ParagraphLayout>,
     numbers: Vec<NumberHit>,
+}
+
+impl VisibleBlock {
+    fn character_at(&self, at: Point<Pixels>) -> Option<usize> {
+        if !self.text_bounds.contains(&at) {
+            return None;
+        }
+        let local = at - self.origin;
+        let index = prose::glyph_row(
+            local.x.into(),
+            local.y.into(),
+            self.row_height.into(),
+            |i| {
+                let row = self.layout.rows.get(i)?;
+                Some((row.x.end - row.x.start).into())
+            },
+        )?;
+        let row = &self.layout.rows[index];
+        let line = &self.layout.lines[row.line].0.unwrapped_layout;
+        let byte = row.line_start + line.index_for_x(local.x + row.x.start)?;
+        row.range.contains(&byte).then_some(byte)
+    }
 }
 
 fn block_at(visible: &[VisibleBlock], at: Point<Pixels>) -> Option<&VisibleBlock> {
@@ -819,7 +922,7 @@ impl ParagraphLayout {
             .saturating_sub(1)
     }
 
-    fn hit(&self, position: Point<Pixels>, row_height: Pixels, character: bool) -> usize {
+    fn hit(&self, position: Point<Pixels>, row_height: Pixels) -> usize {
         let row_index = (position.y / row_height) as usize;
         let Some(row) = self.rows.get(row_index) else {
             return self.rows.last().unwrap().range.end;
@@ -832,11 +935,7 @@ impl ParagraphLayout {
             return row.range.end;
         }
         let line = &self.lines[row.line].0.unwrapped_layout;
-        let index = if character {
-            line.index_for_x(x).unwrap_or(line.len)
-        } else {
-            line.closest_index_for_x(x)
-        };
+        let index = line.closest_index_for_x(x);
         (row.line_start + index).clamp(row.range.start, row.range.end)
     }
 

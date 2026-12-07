@@ -21,6 +21,7 @@ pub(crate) enum Kind {
     Item(String),
     Code,
     Quote,
+    Rule(Range<usize>),
 }
 
 /// 1 字（タブの展開や CRLF の置換も含む）の両側の範囲。
@@ -67,6 +68,9 @@ impl Block {
     }
 
     pub fn source_extent(&self) -> Range<usize> {
+        if let Kind::Rule(range) = &self.kind {
+            return range.clone();
+        }
         self.mapping.first().unwrap().source.start..self.mapping.last().unwrap().source.end
     }
 
@@ -134,32 +138,39 @@ pub(crate) struct Position {
 
 /// ブロックをまたぐときも両端を字に合わせ、内側の記号と改行を含める。
 pub(crate) fn source_selection(blocks: &[Block], a: Position, b: Position) -> Option<Range<usize>> {
-    let (mut start, mut end) = (a.min(b), a.max(b));
-    if start.block < end.block {
-        if start.byte >= blocks.get(start.block)?.text.len() {
-            start = Position {
-                block: start.block + 1,
-                byte: 0,
-            };
-        }
-        if end.byte == 0 {
-            end = Position {
-                block: end.block - 1,
-                byte: blocks.get(end.block - 1)?.text.len(),
-            };
-        }
-    }
+    let (start, end) = (a.min(b), a.max(b));
     if start >= end {
         return None;
     }
-    let first = blocks.get(start.block)?;
-    let last = blocks.get(end.block)?;
-    if start.block == end.block {
-        return first.source_range(start.byte..end.byte);
-    }
-    let start_byte = first.source_range(start.byte..first.text.len())?.start;
-    let end_byte = last.source_range(0..end.byte)?.end;
+    let selected = blocks.get(start.block..=end.block)?;
+    let ranges = || {
+        selected.iter().enumerate().filter_map(|(index, block)| {
+            let from = if index == 0 { start.byte } else { 0 };
+            let to = if index + 1 == selected.len() {
+                end.byte
+            } else {
+                block.text.len()
+            };
+            block.source_range(from..to)
+        })
+    };
+    let start_byte = ranges().next()?.start;
+    let end_byte = ranges().next_back()?.end;
     Some(start_byte..end_byte)
+}
+
+/// 字に当たる行を求める。段落間の余白や行末のあとでは最寄りの字に寄せない。
+pub(crate) fn glyph_row(
+    x: f32,
+    y: f32,
+    row_height: f32,
+    width: impl FnOnce(usize) -> Option<f32>,
+) -> Option<usize> {
+    if x < 0.0 || y < 0.0 {
+        return None;
+    }
+    let row = (y / row_height) as usize;
+    (x < width(row)?).then_some(row)
 }
 
 pub(crate) fn parse(source: &str) -> Vec<Block> {
@@ -177,8 +188,13 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
         .peekable();
     let mut blocks = Vec::new();
     while let Some((offset, raw)) = lines.next() {
-        let line = raw.trim();
+        let line = raw.trim_ascii();
         if line.is_empty() {
+            continue;
+        }
+        if line == "---" {
+            let start = offset + subslice_offset(raw, line);
+            blocks.push(Block::new(Kind::Rule(start..start + line.len())));
             continue;
         }
         let mut block;
@@ -186,7 +202,7 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
             block = Block::new(Kind::Code);
             let mut previous_end = None;
             for (start, code) in lines.by_ref() {
-                let close = code.trim();
+                let close = code.trim_ascii();
                 let run = run(close, marker);
                 if run >= count && close[run..].is_empty() {
                     break;
@@ -217,22 +233,14 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
                 let Some(&(next_offset, next_raw)) = lines.peek() else {
                     break;
                 };
-                let next_line = next_raw.trim();
+                let next_line = next_raw.trim_ascii();
                 let next_content = match block.kind {
-                    Kind::Paragraph if !next_line.is_empty() && fence(next_line).is_none() => {
-                        let (kind, content) = block_start(next_line);
-                        (kind == Kind::Paragraph).then_some(content)
-                    }
+                    Kind::Paragraph => paragraph_continuation(next_line),
                     Kind::Quote => {
                         quote(next_line).filter(|next| !next.is_empty() && !content.is_empty())
                     }
-                    Kind::Item(_)
-                        if next_raw.starts_with("  ")
-                            && !next_line.is_empty()
-                            && fence(next_line).is_none() =>
-                    {
-                        let (kind, content) = block_start(next_line);
-                        (kind == Kind::Paragraph).then_some(content)
+                    Kind::Item(_) if next_raw.starts_with("  ") && ordered(next_line).is_none() => {
+                        paragraph_continuation(next_line)
                     }
                     _ => None,
                 };
@@ -269,12 +277,27 @@ fn subslice_offset(text: &str, part: &str) -> usize {
 fn fence(line: &str) -> Option<(u8, usize)> {
     let marker = *line.as_bytes().first()?;
     let count = run(line, marker);
-    (matches!(marker, b'`' | b'~') && count >= 3).then_some((marker, count))
+    (matches!(marker, b'`' | b'~')
+        && count >= 3
+        && (marker == b'~' || !line[count..].contains('`')))
+    .then_some((marker, count))
+}
+
+fn paragraph_continuation(line: &str) -> Option<&str> {
+    let starts_list = ordered(line).is_some_and(|(marker, _)| matches!(marker, "1." | "1)"));
+    (!line.is_empty()
+        && line != "---"
+        && fence(line).is_none()
+        && heading(line).is_none()
+        && bullet(line).is_none()
+        && quote(line).is_none()
+        && !starts_list)
+        .then_some(line)
 }
 
 fn block_start(line: &str) -> (Kind, &str) {
     if let Some(text) = heading(line) {
-        let trimmed = text.trim_end_matches('#').trim_end();
+        let trimmed = text.trim_end_matches('#').trim_ascii_end();
         let text = if trimmed.len() != text.len() && text[trimmed.len()..].starts_with(' ') {
             trimmed
         } else {
@@ -413,6 +436,84 @@ fn bold_end(text: &str, marker: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_item_one_interrupts_a_paragraph() {
+        let blocks =
+            parse("日付の予定\n2028. 年の確認\n2) 補足\n1. 最初\n2. 次\n\n別の予定\n1) 最初");
+        let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "日付の予定 2028. 年の確認 2) 補足",
+                "最初",
+                "次",
+                "別の予定",
+                "最初"
+            ]
+        );
+        assert_eq!(blocks[0].kind, Kind::Paragraph);
+        assert_eq!(blocks[2].kind, Kind::Item("2.".into()));
+        assert_eq!(blocks[4].kind, Kind::Item("1)".into()));
+    }
+
+    #[test]
+    fn three_backticks_with_a_closer_are_inline_code() {
+        let source = concat!("```parseDate``` を実行。\n# 確認\n", "```ts\n日付\n```\n");
+        let blocks = parse(source);
+        let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
+        assert_eq!(texts, ["parseDate を実行。", "確認", "日付"]);
+        assert_eq!(blocks[0].kind, Kind::Paragraph);
+        assert_eq!(blocks[0].mono, std::slice::from_ref(&(0..9)));
+        assert_eq!(blocks[0].source_range(0..9), Some(3..12));
+        assert_eq!(blocks[2].kind, Kind::Code);
+    }
+
+    #[test]
+    fn ideographic_spaces_remain_visible_and_do_not_split_paragraphs() {
+        let source = " 　日付　\n　\n 続き\n\n次の段落";
+        let blocks = parse(source);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].text, "　日付　 　 続き");
+        assert_eq!(&source[blocks[0].source_range(0..3).unwrap()], "　");
+        assert_eq!(&source[blocks[0].source_range(13..16).unwrap()], "　");
+    }
+
+    #[test]
+    fn horizontal_rules_split_paragraphs_and_are_not_selectable() {
+        let source = "前の文\n --- \n次の文";
+        let blocks = parse(source);
+        assert_eq!(blocks.len(), 3);
+        assert!(matches!(blocks[1].kind, Kind::Rule(_)));
+        assert_eq!(&source[blocks[1].source_extent()], "---");
+        assert_eq!(blocks[1].display_range(blocks[1].source_extent()), None);
+        let left = Position { block: 0, byte: 3 };
+        let edge = Position {
+            block: 0,
+            byte: "前の文".len(),
+        };
+        let right = Position { block: 2, byte: 3 };
+        assert_eq!(
+            &source[source_selection(&blocks, left, right).unwrap()],
+            "の文\n --- \n次"
+        );
+        assert_eq!(
+            &source[source_selection(&blocks, edge, right).unwrap()],
+            "次"
+        );
+    }
+
+    #[test]
+    fn double_click_hit_requires_a_position_on_text() {
+        let widths = [30.0, 0.0, 40.0];
+        let hit = |x, y| glyph_row(x, y, 20.0, |row| widths.get(row).copied());
+        assert_eq!(hit(29.0, 10.0), Some(0));
+        assert_eq!(hit(30.0, 10.0), None, "行末より右");
+        assert_eq!(hit(0.0, 25.0), None, "改行だけの行");
+        assert_eq!(hit(3.0, 61.0), None, "段落の下の余白");
+        assert_eq!(hit(3.0, -1.0), None, "段落の上の余白");
+        assert_eq!(hit(-1.0, 10.0), None, "段落の左の余白");
+    }
 
     #[test]
     fn maps_utf8_and_the_hidden_marks_in_both_directions() {
