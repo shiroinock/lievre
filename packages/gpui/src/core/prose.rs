@@ -1,7 +1,9 @@
 //! 本文の組み立てと、表示範囲と元の Markdown の範囲の対応。
 use std::ops::Range;
 
-use super::markdown::{bullet, code_span, heading, link, ordered, quote, run};
+use super::markdown::{
+    bullet, code_span, heading, link, link_tail, ordered, quote, run, unescaped_chars,
+};
 
 /// 本文に付ける範囲の印。範囲の重なりを許す。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -357,6 +359,24 @@ impl InlineSource {
     }
 }
 
+/// リンクのラベルに画像があれば、画像のラベルとリンク先を飛ばして外側の閉じ括弧を探す。
+fn prose_link(text: &str) -> Option<(&str, &str)> {
+    let label = text.strip_prefix('[')?;
+    let mut chars = unescaped_chars(label).peekable();
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '!' if let Some((_, tail)) = link(&label[i + 1..]) => {
+                let end = label.len() - tail.len();
+                while chars.next_if(|&(index, _)| index < end).is_some() {}
+            }
+            '[' => return None,
+            ']' => return Some((&label[..i], link_tail(&label[i..])?)),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn inline(block: &mut Block, source: &InlineSource, mut text: &str, mut offset: usize) {
     while let Some(ch) = text.chars().next() {
         let used = match ch {
@@ -376,7 +396,9 @@ fn inline(block: &mut Block, source: &InlineSource, mut text: &str, mut offset: 
                     count
                 }
             }
-            '[' | '!' if let Some((label, rest)) = link(text.strip_prefix('!').unwrap_or(text)) => {
+            '[' | '!'
+                if let Some((label, rest)) = prose_link(text.strip_prefix('!').unwrap_or(text)) =>
+            {
                 inline(block, source, label, offset + if ch == '!' { 2 } else { 1 });
                 text.len() - rest.len()
             }
@@ -417,7 +439,7 @@ fn bold_end(text: &str, marker: u8) -> Option<usize> {
             let tail = if ch == '`' {
                 code_span(rest, run(rest, b'`')).map(|(_, tail)| tail)
             } else {
-                link(rest).map(|(_, tail)| tail)
+                prose_link(rest).map(|(_, tail)| tail)
             };
             if let Some(tail) = tail {
                 let end = text.len() - tail.len();
@@ -436,6 +458,50 @@ fn bold_end(text: &str, marker: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_labels_can_include_an_image_between_words() {
+        let source = "前 [状態 ![図](badge(a).png) を見る](https://example.com) 後";
+        let blocks = parse(source);
+        let block = &blocks[0];
+        assert_eq!(block.text, "前 状態 図 を見る 後");
+        let drawn = block.text.find('図').unwrap();
+        let original = source.find('図').unwrap();
+        assert_eq!(
+            block.source_range(drawn..drawn + "図".len()),
+            Some(original..original + "図".len())
+        );
+        for hidden in ["![", "](badge(a).png)", "](https://example.com)"] {
+            let start = source.find(hidden).unwrap();
+            assert_eq!(block.display_range(start..start + hidden.len()), None);
+        }
+    }
+
+    #[test]
+    fn image_only_and_plain_links_map_to_their_visible_labels() {
+        for (source, expected) in [
+            ("[![図](a.png)](https://example.com)", "図"),
+            ("[日付の仕様](https://example.com/(date))", "日付の仕様"),
+        ] {
+            let blocks = parse(source);
+            let block = &blocks[0];
+            let start = source.find(expected).unwrap();
+            assert_eq!(block.text, expected);
+            assert_eq!(
+                block.display_range(0..source.len()),
+                Some(0..expected.len())
+            );
+            assert_eq!(
+                block.source_range(0..expected.len()),
+                Some(start..start + expected.len())
+            );
+            assert_eq!(block.display_range(0..start), None);
+            assert_eq!(
+                block.display_range(start + expected.len()..source.len()),
+                None
+            );
+        }
+    }
 
     #[test]
     fn images_show_only_their_alt_text_and_keep_its_source_range() {

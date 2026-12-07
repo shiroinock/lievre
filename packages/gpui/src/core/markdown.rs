@@ -140,12 +140,17 @@ pub(super) fn link(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix('[')?;
     let (end, _) = unescaped_chars(text).find(|&(_, c)| matches!(c, '[' | ']'))?;
     let label = &text[..end];
-    let destination = text[end..].strip_prefix("](")?;
+    Some((label, link_tail(&text[end..])?))
+}
+
+/// ラベルを閉じる「](」から、リンク先の後ろに続く本文を得る。
+pub(super) fn link_tail(text: &str) -> Option<&str> {
+    let destination = text.strip_prefix("](")?;
     let mut depth = 0;
     for (i, c) in unescaped_chars(destination) {
         match c {
             '(' => depth += 1,
-            ')' if depth == 0 => return Some((label, &destination[i + 1..])),
+            ')' if depth == 0 => return Some(&destination[i + 1..]),
             ')' => depth -= 1,
             _ => {}
         }
@@ -154,7 +159,7 @@ pub(super) fn link(text: &str) -> Option<(&str, &str)> {
 }
 
 /// リンクの区切りを探すときは、エスケープされた記号を読み飛ばす。
-fn unescaped_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+pub(super) fn unescaped_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     let mut chars = text.char_indices().peekable();
     std::iter::from_fn(move || {
         while let Some((i, c)) = chars.next() {
