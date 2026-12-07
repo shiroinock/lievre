@@ -139,7 +139,7 @@ jobs:
           gc-max-store-size-linux: 5G
           save: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: lievre-gpui を評価だけする(ARM は作らない)
+      - name: flake 全体を評価だけする（ARM は作らない）
         if: steps.changed.outputs.build == 'true' && !matrix.build
         run: nix flake check --all-systems --no-build --print-build-logs
 
