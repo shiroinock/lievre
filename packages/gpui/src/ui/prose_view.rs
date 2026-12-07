@@ -190,6 +190,7 @@ impl ProseView {
         self.drag = None;
         self.autoscroll = None;
         self.pressed_mark = None;
+        // 表示する段落がなくても、空白や改行を元の本文から選ぶ。
         self.select(
             (!self.source.is_empty()).then_some(0..self.source.len()),
             cx,
@@ -283,6 +284,9 @@ impl ProseView {
     fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = &mut self.drag else { return };
         if event.pressed_button != Some(MouseButton::Left) {
+            // ボタンを離したあとの移動で範囲を動かさない。
+            let at = drag.pointer;
+            self.finish_pointer(at, cx);
             return;
         }
         drag.pointer = event.position;
@@ -297,7 +301,7 @@ impl ProseView {
                         .await;
                     if !matches!(
                         cx.update(|_, cx| view.update(cx, Self::scroll_tick)),
-                        Ok(Ok(()))
+                        Ok(Ok(true))
                     ) {
                         break;
                     }
@@ -306,8 +310,8 @@ impl ProseView {
         }
     }
 
-    fn scroll_tick(&mut self, cx: &mut Context<Self>) {
-        let Some(drag) = self.drag else { return };
+    fn scroll_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(drag) = self.drag else { return false };
         // 前回の送りで見えるようになった行まで選択を伸ばす。
         self.extend(drag.pointer, cx);
         let viewport = self.list.viewport_bounds();
@@ -319,24 +323,25 @@ impl ProseView {
             self.list.scroll_by(distance);
             cx.notify();
         }
+        true
     }
 
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn finish_pointer(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.autoscroll = None;
         let viewport = self.list.viewport_bounds();
         if let Some(id) = self.pressed_mark.take()
-            && viewport.contains(&event.position)
-            && self.number_at(event.position) == Some(id)
+            && viewport.contains(&at)
+            && self.number_at(at) == Some(id)
         {
             cx.emit(ProseViewEvent::MarkClicked { id });
         }
         if let Some(drag) = self.drag {
-            self.extend(event.position, cx);
+            self.extend(at, cx);
             self.drag = None;
             if let Some(id) = drag.mark
                 && self.selection.is_none()
-                && viewport.contains(&event.position)
-                && self.text_mark_at(event.position) == Some(id)
+                && viewport.contains(&at)
+                && self.text_mark_at(at) == Some(id)
             {
                 cx.emit(ProseViewEvent::MarkClicked { id });
             }
@@ -410,11 +415,11 @@ impl Render for ProseView {
                         drag_view.update(cx, |view, cx| view.mouse_move(event, window, cx));
                     }
                 });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                         let state = view.read(cx);
                         if state.drag.is_some() || state.pressed_mark.is_some() {
-                            view.update(cx, |view, cx| view.mouse_up(event, window, cx));
+                            view.update(cx, |view, cx| view.finish_pointer(event.position, cx));
                         }
                     }
                 });
@@ -507,16 +512,22 @@ struct Placement {
     text_hitbox: Hitbox,
 }
 
-type Measured = Rc<RefCell<Option<(Pixels, Rc<ParagraphLayout>)>>>;
+type LayoutCache = Rc<RefCell<Option<(Pixels, Rc<ParagraphLayout>)>>>;
+
+struct Measured {
+    layout: LayoutCache,
+    prefix: Option<ShapedLine>,
+}
 
 impl Paragraph {
-    fn insets(&self) -> (Pixels, Pixels) {
+    fn insets(&self, prefix: Option<&ShapedLine>) -> (Pixels, Pixels) {
         let indent = match self.blocks[self.index].kind {
-            Kind::Item(_) | Kind::Quote => space::S8,
-            Kind::Code => space::S2,
-            _ => 0.0,
+            Kind::Item(_) => px(space::S8).max(prefix.unwrap().width + px(space::S2)),
+            Kind::Quote => px(space::S8),
+            Kind::Code => px(space::S2),
+            _ => Pixels::ZERO,
         };
-        (px(PADDING + indent) + self.gutter, px(PADDING))
+        (px(PADDING) + indent + self.gutter, px(PADDING))
     }
 
     fn top(&self) -> Pixels {
@@ -549,14 +560,25 @@ impl Element for Paragraph {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, Measured) {
-        let measured = Measured::default();
-        let cache = measured.clone();
         let blocks = self.blocks.clone();
         let index = self.index;
-        let insets = self.insets();
+        let block = &blocks[index];
+        let prefix = match &block.kind {
+            Kind::Item(marker) => Some(label(
+                marker.clone().into(),
+                hsla(cx.palette().muted),
+                font_size(block, cx),
+                false,
+                window,
+            )),
+            _ => None,
+        };
+        let insets = self.insets(prefix.as_ref());
         let top = self.top();
+        let layout = LayoutCache::default();
+        let cache = Rc::clone(&layout);
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
@@ -577,7 +599,7 @@ impl Element for Paragraph {
             let height = px(line::body(font)) * cache.as_ref().unwrap().1.rows.len();
             size(width, height + top * 2.0 + px(space::S2))
         });
-        (id, measured)
+        (id, Measured { layout, prefix })
     }
 
     fn prepaint(
@@ -590,11 +612,11 @@ impl Element for Paragraph {
         cx: &mut App,
     ) -> Placement {
         let block = &self.blocks[self.index];
-        let insets = self.insets();
+        let insets = self.insets(measured.prefix.as_ref());
         let width = Self::text_width(bounds.size.width, insets, block.kind == Kind::Code);
         let font = font_size(block, cx);
         let row_height = px(line::body(font));
-        let layout = match measured.borrow_mut().take() {
+        let layout = match measured.layout.borrow_mut().take() {
             Some((last_width, layout)) if last_width == width => layout,
             _ => Rc::new(ParagraphLayout::new(block, font, width, window, cx)),
         };
@@ -636,22 +658,12 @@ impl Element for Paragraph {
                 hitbox,
             });
         }
-        let prefix = match &block.kind {
-            Kind::Item(marker) => Some(label(
-                marker.clone().into(),
-                hsla(palette.muted),
-                font,
-                false,
-                window,
-            )),
-            _ => None,
-        };
         Placement {
             origin,
             row_height,
             layout,
             numbers,
-            prefix,
+            prefix: measured.prefix.clone(),
             text_hitbox,
         }
     }
@@ -923,6 +935,9 @@ impl ParagraphLayout {
     }
 
     fn hit(&self, position: Point<Pixels>, row_height: Pixels) -> usize {
+        if position.y < Pixels::ZERO {
+            return self.rows[0].range.start;
+        }
         let row_index = (position.y / row_height) as usize;
         let Some(row) = self.rows.get(row_index) else {
             return self.rows.last().unwrap().range.end;

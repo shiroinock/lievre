@@ -3472,6 +3472,54 @@ fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
 }
 
 fn prose_selection_regressions(bench: &mut Bench) {
+    let blank = "  \t\r\n  ";
+    let blank_view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-blank", blank.into(), cx));
+    let blank_events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&blank_view, {
+            let events = blank_events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("コピー前".into()));
+    });
+    let blank_shot = bench.shoot(move |_, _| {
+        div()
+            .w(px(240.0))
+            .h(px(72.0))
+            .child(blank_view.clone())
+            .into_any_element()
+    });
+    assert!(blank_shot.lines.is_empty());
+    let blank_point = gpui::point(px(44.0), px(44.0));
+    let button = gpui::MouseButton::Left;
+    let mods = gpui::Modifiers::default();
+    bench.cx.simulate_mouse_down(blank_point, button, mods);
+    bench.cx.simulate_mouse_up(blank_point, button, mods);
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-a {command}-c"));
+    assert_eq!(
+        &*blank_events.borrow(),
+        &[ProseViewEvent::Selected {
+            range: 0..blank.len()
+        }]
+    );
+    assert_eq!(
+        bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+            .as_deref(),
+        Some(blank)
+    );
+
     let source = format!("日付を確認。\n---\n\n{}", "日付を確認。\n\n".repeat(39));
     let view = bench
         .cx
@@ -3513,8 +3561,6 @@ fn prose_selection_regressions(bench: &mut Bench) {
     let row = line::body(text::BASE);
     let body = at(28.0, tokens::space::S6 + row / 2.0);
     let outside = at(100.0, 158.0);
-    let button = gpui::MouseButton::Left;
-    let mods = gpui::Modifiers::default();
     let selected = |bench: &mut Bench| bench.cx.update(|_, cx| view.read(cx).selected_range());
 
     // 部品の外へ出た移動を受け取り、動きが止まってからも選択を伸ばす。
@@ -3533,8 +3579,13 @@ fn prose_selection_regressions(bench: &mut Bench) {
         extended.end > initially.end,
         "ポインターが止まってもスクロールする"
     );
-    bench.cx.simulate_mouse_up(outside, button, mods);
+    // ボタンを離すイベントが消えても、押していない移動でドラッグを確定する。
+    bench.cx.simulate_mouse_move(body, None, mods);
     let confirmed = selected(bench).unwrap();
+    assert!(
+        confirmed.end >= extended.end,
+        "ボタンを離したあとの位置で範囲を戻さない"
+    );
     assert_eq!(
         events.borrow_mut().pop(),
         Some(ProseViewEvent::Selected {
@@ -3547,6 +3598,11 @@ fn prose_selection_regressions(bench: &mut Bench) {
         .advance_clock(std::time::Duration::from_millis(80));
     bench.shoot(draw.clone());
     assert_eq!(selected(bench), Some(confirmed));
+    bench.cx.simulate_mouse_up(outside, button, mods);
+    assert!(
+        events.borrow().is_empty(),
+        "後から離す事象が届いても二重に確定しない"
+    );
 
     // 選択の解除は一度だけ伝える。
     for expected in [Some(ProseViewEvent::Cleared), None] {
@@ -3562,9 +3618,21 @@ fn prose_selection_regressions(bench: &mut Bench) {
         ..Default::default()
     });
     bench.shoot(draw);
+    let end_of_line = at(200.0, tokens::space::S6 + row / 2.0);
+    let top_padding = at(200.0, tokens::space::S6 / 2.0);
+    bench.cx.simulate_mouse_down(end_of_line, button, mods);
+    bench.cx.simulate_mouse_move(top_padding, button, mods);
+    bench.cx.simulate_mouse_up(top_padding, button, mods);
+    assert_eq!(selected(bench), Some(0.."日付を確認。".len()));
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::Selected {
+            range: 0.."日付を確認。".len()
+        })
+    );
     let after_line = at(200.0, tokens::space::S6 + row / 2.0);
     let gap = at(28.0, tokens::space::S6 + row + tokens::space::S1);
-    for position in [after_line, gap] {
+    for (position, expected) in [(after_line, Some(ProseViewEvent::Cleared)), (gap, None)] {
         bench.cx.simulate_event(gpui::MouseDownEvent {
             position,
             button,
@@ -3573,8 +3641,39 @@ fn prose_selection_regressions(bench: &mut Bench) {
         });
         bench.cx.simulate_mouse_up(position, button, mods);
         assert_eq!(selected(bench), None);
-        assert!(events.borrow().is_empty());
+        assert_eq!(events.borrow_mut().pop(), expected);
     }
+
+    let list = bench.cx.new(|cx| {
+        ProseView::new(
+            "prose-ordered",
+            "2028. 年の確認\n1000000. 次の確認\n- 短い印".into(),
+            cx,
+        )
+    });
+    let mut lines = bench
+        .shoot(move |_, _| {
+            div()
+                .w(px(320.0))
+                .h(px(190.0))
+                .child(list.clone())
+                .into_any_element()
+        })
+        .lines;
+    lines.sort_by(|a, b| {
+        a.underline
+            .total_cmp(&b.underline)
+            .then(a.left.total_cmp(&b.left))
+    });
+    assert_eq!(lines.len(), 6);
+    for pair in lines.chunks_exact(2) {
+        let (marker, body) = (&pair[0], &pair[1]);
+        assert!(
+            body.left - marker.right >= tokens::space::S2 - TOL_X,
+            "印と本文の間に隙間を取る"
+        );
+    }
+    assert!((lines[5].left - lines[4].left - tokens::space::S8).abs() <= TOL_X);
 }
 
 fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {
