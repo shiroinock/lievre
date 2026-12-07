@@ -3228,6 +3228,7 @@ fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "--prose") {
         prose_view(&mut bench, &mut rows);
         prose_selection_regressions(&mut bench);
+        prose_mark_gutter(&mut bench);
         return report(&rows);
     }
     buttons(&mut bench, &mut rows);
@@ -3250,6 +3251,7 @@ fn main() -> ExitCode {
     textarea_editing_regressions(&mut bench);
     prose_view(&mut bench, &mut rows);
     prose_selection_regressions(&mut bench);
+    prose_mark_gutter(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -3272,14 +3274,14 @@ fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
         ProseView::new("prose-test", source.clone().into(), cx)
             .marks(vec![
                 ProseMark {
-                    id: 11,
-                    range: start..end,
-                    number: 1,
-                },
-                ProseMark {
                     id: 12,
                     range: start..start + "日付".len(),
                     number: 2,
+                },
+                ProseMark {
+                    id: 11,
+                    range: start..end,
+                    number: 1,
                 },
             ])
             .active_mark(Some(12))
@@ -3319,7 +3321,7 @@ fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
     let text_left = shot
         .lines
         .iter()
-        .filter(|line| line.left > inactive.right())
+        .filter(|line| line.left > active.right())
         .map(|line| line.left)
         .min_by(f32::total_cmp)
         .expect("ProseView の本文");
@@ -3343,10 +3345,10 @@ fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
             .problems
             .push("番号の地が本文の行の中央にない".into());
     }
-    if text_left <= inactive.right() || active.right() > inactive.left() {
+    if text_left <= active.right() || inactive.right() > active.left() {
         measurement
             .problems
-            .push("番号どうし、または本文に重なっている".into());
+            .push("番号が小さい順に並んでいないか、本文に重なっている".into());
     }
     rows.push(measurement);
     assert!(shot.lines.len() < 32, "見える位置の本文だけ描く");
@@ -3549,17 +3551,24 @@ fn prose_selection_regressions(bench: &mut Bench) {
         .find(|q| q.bounds.size == size(240.0, 138.0))
         .unwrap()
         .bounds;
+    let body_x = shot
+        .lines
+        .iter()
+        .map(|line| line.left)
+        .min_by(f32::total_cmp)
+        .unwrap();
     let at = |x, y| gpui::point(px(frame.left() + x), px(frame.top() + y));
     assert!(
         shot.quads.iter().any(|quad| {
             quad.bounds.size.height == 1.0
-                && (quad.bounds.left() - frame.left() - tokens::space::S6).abs() <= TOL_X
+                && (quad.bounds.left() - body_x).abs() <= TOL_X
                 && (frame.right() - quad.bounds.right() - tokens::space::S6).abs() <= TOL_X
         }),
         "水平線は本文と同じ左右の余白を取る"
     );
     let row = line::body(text::BASE);
-    let body = at(28.0, tokens::space::S6 + row / 2.0);
+    let body_start = body_x - frame.left() + 4.0;
+    let body = at(body_start, tokens::space::S6 + row / 2.0);
     let outside = at(100.0, 158.0);
     let selected = |bench: &mut Bench| bench.cx.update(|_, cx| view.read(cx).selected_range());
 
@@ -3631,7 +3640,7 @@ fn prose_selection_regressions(bench: &mut Bench) {
         })
     );
     let after_line = at(200.0, tokens::space::S6 + row / 2.0);
-    let gap = at(28.0, tokens::space::S6 + row + tokens::space::S1);
+    let gap = at(body_start, tokens::space::S6 + row + tokens::space::S1);
     for (position, expected) in [(after_line, Some(ProseViewEvent::Cleared)), (gap, None)] {
         bench.cx.simulate_event(gpui::MouseDownEvent {
             position,
@@ -3674,6 +3683,119 @@ fn prose_selection_regressions(bench: &mut Bench) {
         );
     }
     assert!((lines[5].left - lines[4].left - tokens::space::S8).abs() <= TOL_X);
+}
+
+fn prose_mark_gutter(bench: &mut Bench) {
+    let source = format!("{}\n\n別の段落。", "日付を確認する。  \n".repeat(10));
+    let marks: Vec<_> = source
+        .match_indices("日付")
+        .enumerate()
+        .map(|(index, (start, text))| {
+            let number = index as u32 + 1;
+            ProseMark {
+                id: u64::from(number),
+                range: start..start + text.len(),
+                number,
+            }
+        })
+        .collect();
+    let view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-marks", source.into(), cx));
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(340.0))
+                .h(px(415.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let palette = Theme::new(SCHEMES[0].clone(), Mode::Paper);
+    let badge = hsla(palette.palette().accent_soft);
+    let unmarked = bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |view, cx| view.set_marks(marks.clone(), cx)));
+    let spread = bench.shoot(draw.clone());
+    assert_eq!(
+        spread
+            .quads
+            .iter()
+            .filter(|quad| quad.color == Some(badge))
+            .count(),
+        10
+    );
+    let body_positions = |shot: &Shot| {
+        shot.lines
+            .iter()
+            .filter(|line| line.right - line.left > 24.0)
+            .map(|line| line.left)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(body_positions(&unmarked).len(), 11);
+    assert_eq!(
+        body_positions(&unmarked),
+        body_positions(&spread),
+        "別々の行に番号を付けても本文の左端を動かさない"
+    );
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&view, {
+            let events = events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+        let range = marks[0].range.clone();
+        let marks = marks
+            .into_iter()
+            .rev()
+            .map(|mark| ProseMark {
+                range: range.clone(),
+                ..mark
+            })
+            .collect();
+        view.update(cx, |view, cx| view.set_marks(marks, cx));
+    });
+    let crowded = bench.shoot(draw.clone());
+    let mut badges: Vec<_> = crowded
+        .quads
+        .iter()
+        .filter(|quad| quad.color == Some(badge))
+        .map(|quad| quad.bounds.center())
+        .collect();
+    badges.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert_eq!(badges.len(), 3, "1行の番号を3枠までに収める");
+    assert_eq!(body_positions(&unmarked), body_positions(&crowded));
+    let click = |bench: &mut Bench, at: gpui::Point<f32>| {
+        let at = gpui::point(px(at.x), px(at.y));
+        bench
+            .cx
+            .simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+        bench
+            .cx
+            .simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+    };
+    for (index, at) in badges.iter().copied().enumerate() {
+        click(bench, at);
+        assert_eq!(
+            events.borrow_mut().pop(),
+            Some(ProseViewEvent::MarkClicked {
+                id: index as u64 + 1
+            })
+        );
+    }
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |view, cx| view.set_active_mark(Some(3), cx)));
+    bench.shoot(draw);
+    click(bench, badges[2]);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::MarkClicked { id: 4 })
+    );
 }
 
 fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {

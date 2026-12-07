@@ -25,6 +25,8 @@ pub use crate::core::prose::ProseMark;
 
 const CONTEXT: &str = "LievreProseView";
 const PADDING: f32 = space::S6;
+const MARK_SLOTS: usize = 3;
+const MARK_GUTTER: f32 = MARK_SLOTS as f32 * (text::XS + space::S3);
 
 actions!(lievre_prose_view, [Copy, SelectAll]);
 
@@ -68,7 +70,6 @@ pub struct ProseView {
     source: SharedString,
     blocks: Rc<[Block]>,
     marks: Rc<[Vec<BlockMark>]>,
-    gutter: Pixels,
     active_mark: Option<u64>,
     selection: Option<Range<usize>>,
     drag: Option<Drag>,
@@ -97,7 +98,6 @@ impl ProseView {
             list: ListState::new(blocks.len(), ListAlignment::Top, px(space::S12)),
             marks: vec![Vec::new(); blocks.len()].into(),
             blocks: blocks.into(),
-            gutter: Pixels::ZERO,
             source,
             active_mark: None,
             selection: None,
@@ -124,11 +124,7 @@ impl ProseView {
 
     /// 印を入れ替える。本文と選択はそのまま保つ。
     pub fn set_marks(&mut self, marks: Vec<ProseMark>, cx: &mut Context<Self>) {
-        let gutter = self.gutter;
         self.replace_marks(&marks);
-        if gutter != self.gutter {
-            self.list.remeasure();
-        }
         self.pressed_mark = None;
         if let Some(drag) = &mut self.drag {
             drag.mark = None;
@@ -150,19 +146,7 @@ impl ProseView {
     }
 
     fn replace_marks(&mut self, marks: &[ProseMark]) {
-        let marks = prose::marks_by_block(&self.blocks, marks);
-        self.gutter = marks
-            .iter()
-            .map(|block| {
-                block
-                    .iter()
-                    .filter_map(|mark| mark.number)
-                    .map(number_width)
-                    .sum::<f32>()
-            })
-            .fold(0.0, f32::max)
-            .into();
-        self.marks = marks.into();
+        self.marks = prose::marks_by_block(&self.blocks, marks).into();
     }
 
     fn select(&mut self, selection: Option<Range<usize>>, cx: &mut Context<Self>) {
@@ -377,13 +361,12 @@ impl Render for ProseView {
         let marks = self.marks.clone();
         let selection = self.selection.clone();
         let active_mark = self.active_mark;
-        let gutter = self.gutter;
         let list = list(self.list.clone(), move |index, _, cx| {
             if let Kind::Rule(_) = blocks[index].kind {
                 return div()
                     .w_full()
                     .flex_col()
-                    .pl(px(PADDING) + gutter)
+                    .pl(px(PADDING + MARK_GUTTER))
                     .pr(px(PADDING))
                     .pb(px(space::S2))
                     .child(div().h(px(1.0)).bg(hsla(cx.palette().border)))
@@ -397,7 +380,6 @@ impl Render for ProseView {
                 selection: selection
                     .as_ref()
                     .and_then(|range| blocks[index].display_range(range.clone())),
-                gutter,
                 visible: visible.clone(),
             }
             .into_any_element()
@@ -448,7 +430,6 @@ struct Paragraph {
     marks: Rc<[Vec<BlockMark>]>,
     active_mark: Option<u64>,
     selection: Option<Range<usize>>,
-    gutter: Pixels,
     visible: Visible,
 }
 
@@ -501,6 +482,7 @@ struct Number {
     hit: NumberHit,
     label: ShapedLine,
     hitbox: Hitbox,
+    active: bool,
 }
 
 struct Placement {
@@ -527,7 +509,7 @@ impl Paragraph {
             Kind::Code => px(space::S2),
             _ => Pixels::ZERO,
         };
-        (px(PADDING) + indent + self.gutter, px(PADDING))
+        (px(PADDING + MARK_GUTTER) + indent, px(PADDING))
     }
 
     fn top(&self) -> Pixels {
@@ -625,38 +607,47 @@ impl Element for Paragraph {
             Bounds::new(origin, size(width, row_height * layout.rows.len())),
             HitboxBehavior::Normal,
         );
-        let mut numbers = Vec::new();
-        let mut occupied = vec![Pixels::ZERO; layout.rows.len()];
         let palette = cx.palette();
-        for mark in &self.marks[self.index] {
-            let Some(number) = mark.number else { continue };
-            let row = layout.row_for(mark.range.start);
-            let width = px(number_width(number) - space::S1);
-            let right = bounds.left() + px(PADDING) + self.gutter - px(space::S1) - occupied[row];
-            occupied[row] += width + px(space::S1);
+        let mut markers: Vec<_> = self.marks[self.index]
+            .iter()
+            .filter_map(|mark| {
+                mark.number
+                    .map(|number| (layout.row_for(mark.range.start), number, mark.id))
+            })
+            .collect();
+        markers.sort_unstable();
+        let mut numbers = Vec::new();
+        for group in markers.chunk_by(|a, b| a.0 == b.0) {
+            let row = group[0].0;
+            let labels = marker_labels(group, self.active_mark);
+            let right = bounds.left() + px(PADDING + MARK_GUTTER);
+            let mut left = right
+                - labels
+                    .iter()
+                    .map(|label| marker_width(&label.text))
+                    .sum::<Pixels>();
             let height = px(line::body(text::XS));
             let top = origin.y + row_height * row + (row_height - height) / 2.0;
-            let bounds = Bounds::new(point(right - width, top), size(width, height));
-            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-            let color = if self.active_mark == Some(mark.id) {
-                palette.on_accent
-            } else {
-                palette.accent
-            };
-            numbers.push(Number {
-                hit: NumberHit {
-                    id: mark.id,
-                    bounds,
-                },
-                label: label(
-                    number.to_string().into(),
-                    hsla(color),
-                    text::XS,
-                    true,
-                    window,
-                ),
-                hitbox,
-            });
+            for marker in labels {
+                let width = marker_width(&marker.text);
+                let bounds = Bounds::new(point(left, top), size(width - px(space::S1), height));
+                left += width;
+                let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                let color = if marker.active {
+                    palette.on_accent
+                } else {
+                    palette.accent
+                };
+                numbers.push(Number {
+                    hit: NumberHit {
+                        id: marker.id,
+                        bounds,
+                    },
+                    label: label(marker.text.into(), hsla(color), text::XS, true, window),
+                    hitbox,
+                    active: marker.active,
+                });
+            }
         }
         Placement {
             origin,
@@ -689,7 +680,7 @@ impl Element for Paragraph {
         let (origin, row_height) = (*origin, *row_height);
         let palette = *cx.palette();
         let accent = hsla(palette.accent);
-        let left = bounds.left() + px(PADDING) + self.gutter;
+        let left = bounds.left() + px(PADDING + MARK_GUTTER);
         let height = row_height * layout.rows.len();
         match self.blocks[self.index].kind {
             Kind::Code => window.paint_quad(gpui::quad(
@@ -770,7 +761,7 @@ impl Element for Paragraph {
         window.set_cursor_style(CursorStyle::IBeam, text_hitbox);
         for number in numbers.iter() {
             let bounds = number.hit.bounds;
-            let color = if self.active_mark == Some(number.hit.id) {
+            let color = if number.active {
                 accent
             } else {
                 hsla(palette.accent_soft)
@@ -826,9 +817,54 @@ fn mark_fills(marks: &[BlockMark], active: Option<u64>) -> Vec<(Range<usize>, f3
     ranges
 }
 
-fn number_width(number: u32) -> f32 {
-    let digits = number.checked_ilog10().unwrap_or(0) + 1;
-    text::XS * 0.5 * digits as f32 + space::S3
+struct MarkerLabel {
+    text: String,
+    id: u64,
+    active: bool,
+}
+
+fn marker_width(text: &str) -> Pixels {
+    px(text::XS * 0.5 * text.len() as f32 + space::S3)
+}
+
+/// 番号の小さい順に詰め、残りは同じ行の「+n」にまとめる。
+fn marker_labels(group: &[(usize, u32, u64)], active: Option<u64>) -> Vec<MarkerLabel> {
+    let mut labels: Vec<_> = group
+        .iter()
+        .take(MARK_SLOTS)
+        .map(|&(_, number, id)| MarkerLabel {
+            text: number.to_string(),
+            id,
+            active: active == Some(id),
+        })
+        .collect();
+    loop {
+        let hidden = &group[labels.len()..];
+        let width = labels
+            .iter()
+            .map(|label| marker_width(&label.text))
+            .sum::<Pixels>();
+        if hidden.is_empty() && width <= px(MARK_GUTTER) {
+            break;
+        }
+        let mut summary = format!("+{}", hidden.len());
+        if marker_width(&summary) > px(MARK_GUTTER) {
+            summary = "+…".into();
+        }
+        if labels.len() < MARK_SLOTS && width + marker_width(&summary) <= px(MARK_GUTTER) {
+            // 強調した番号がこの中にあれば、次に大きい番号を選べるようにする。
+            let selected = hidden.iter().position(|&(_, _, id)| active == Some(id));
+            let next = selected.map_or(0, |i| (i + 1) % hidden.len());
+            labels.push(MarkerLabel {
+                text: summary,
+                id: hidden[next].2,
+                active: selected.is_some(),
+            });
+            break;
+        }
+        labels.pop();
+    }
+    labels
 }
 
 fn label(

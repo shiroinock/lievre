@@ -225,23 +225,6 @@ pub fn long_diff() -> (String, String, lievre_gpui::core::diff::FileDiff) {
     (base, head, FileDiff::from_rows(rows, 3))
 }
 
-#[cfg(test)]
-mod long_diff_tests {
-    #[test]
-    fn the_long_diff_keeps_both_files() {
-        let (base, head, diff) = super::long_diff();
-        assert_eq!(base, super::long_ts());
-        assert_eq!(
-            diff.rows.iter().filter(|r| r.old.is_some()).count(),
-            base.lines().count()
-        );
-        assert_eq!(
-            diff.rows.iter().filter(|r| r.new.is_some()).count(),
-            head.lines().count()
-        );
-        assert_eq!(diff.hunks.len(), 180);
-    }
-}
 /// 架空のアプリの修正報告。長い見本では、末尾に確認記録を足す。
 pub fn prose(long: bool) -> (String, Vec<lievre_gpui::core::prose::ProseMark>) {
     use std::fmt::Write as _;
@@ -290,4 +273,22 @@ pub fn prose(long: bool) -> (String, Vec<lievre_gpui::core::prose::ProseMark>) {
         }
     }
     (source, marks)
+}
+
+#[cfg(test)]
+mod long_diff_tests {
+    #[test]
+    fn the_long_diff_keeps_both_files() {
+        let (base, head, diff) = super::long_diff();
+        assert_eq!(base, super::long_ts());
+        assert_eq!(
+            diff.rows.iter().filter(|r| r.old.is_some()).count(),
+            base.lines().count()
+        );
+        assert_eq!(
+            diff.rows.iter().filter(|r| r.new.is_some()).count(),
+            head.lines().count()
+        );
+        assert_eq!(diff.hunks.len(), 180);
+    }
 }

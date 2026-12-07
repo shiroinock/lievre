@@ -376,8 +376,8 @@ fn inline(block: &mut Block, source: &InlineSource, mut text: &str, mut offset: 
                     count
                 }
             }
-            '[' if let Some((label, rest)) = link(text) => {
-                inline(block, source, label, offset + 1);
+            '[' | '!' if let Some((label, rest)) = link(text.strip_prefix('!').unwrap_or(text)) => {
+                inline(block, source, label, offset + if ch == '!' { 2 } else { 1 });
                 text.len() - rest.len()
             }
             '*' | '_' if text.as_bytes().get(1) == Some(&(ch as u8)) => {
@@ -396,7 +396,7 @@ fn inline(block: &mut Block, source: &InlineSource, mut text: &str, mut offset: 
                 let len = text
                     .char_indices()
                     .skip(1)
-                    .find(|&(_, ch)| matches!(ch, '\\' | '`' | '[' | '*' | '_'))
+                    .find(|&(_, ch)| matches!(ch, '\\' | '`' | '[' | '!' | '*' | '_'))
                     .map_or(text.len(), |(i, _)| i);
                 source.literal(block, offset..offset + len);
                 len
@@ -436,6 +436,23 @@ fn bold_end(text: &str, marker: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_show_only_their_alt_text_and_keep_its_source_range() {
+        let source = "前 ![図](a.png) と ![別の図](b.png)、\\![リンク](c.png)";
+        let blocks = parse(source);
+        assert_eq!(blocks[0].text, "前 図 と 別の図、!リンク");
+        let start = source.find("図").unwrap();
+        assert_eq!(
+            blocks[0].source_range(4..7),
+            Some(start..start + "図".len())
+        );
+        assert_eq!(
+            blocks[0].display_range(start - 2..start + "図](a.png)".len()),
+            Some(4..7)
+        );
+        assert_eq!(blocks[0].display_range(start - 2..start), None);
+    }
 
     #[test]
     fn only_item_one_interrupts_a_paragraph() {
