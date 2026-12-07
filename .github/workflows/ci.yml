@@ -126,7 +126,7 @@ jobs:
         if: steps.changed.outputs.build == 'true'
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
-          primary-key: nix-gpui-${{ matrix.system }}-${{ hashFiles('flake.nix', 'flake.lock', '**/Cargo.lock') }}
+          primary-key: nix-gpui-${{ matrix.system }}-${{ hashFiles('flake.nix', 'flake.lock', '**/package.nix', '**/Cargo.lock') }}
           restore-prefixes-first-match: nix-gpui-${{ matrix.system }}-
           gc-max-store-size-linux: 5G
           save: ${{ github.ref == 'refs/heads/main' }}
