@@ -8,6 +8,7 @@ pub(crate) mod diff_blocks;
 pub mod kinsoku;
 pub mod line;
 pub(crate) mod markdown;
+pub mod prose;
 pub mod rules;
 pub mod schemes;
 pub mod syntax;

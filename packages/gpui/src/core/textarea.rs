@@ -4,6 +4,21 @@ use std::{collections::VecDeque, ops::Range};
 
 use icu_segmenter::{GraphemeClusterSegmenter, WordSegmenter};
 
+fn word_boundaries(text: &str) -> impl Iterator<Item = usize> + '_ {
+    WordSegmenter::new_dictionary(Default::default()).segment_str(text)
+}
+
+pub(crate) fn word_at(text: &str, index: usize) -> Range<usize> {
+    let mut start = 0;
+    for end in word_boundaries(text).skip(1) {
+        if index < end || end == text.len() {
+            return start..end;
+        }
+        start = end;
+    }
+    start..start
+}
+
 const HISTORY_LIMIT: usize = 100;
 
 #[derive(Clone, Debug, Default)]
@@ -292,14 +307,7 @@ impl Buffer {
     }
 
     pub fn word_at(&self, index: usize) -> Range<usize> {
-        let mut start = 0;
-        for end in self.word_boundaries().skip(1) {
-            if index < end || end == self.text().len() {
-                return start..end;
-            }
-            start = end;
-        }
-        start..start
+        word_at(self.text(), index)
     }
 
     /// バイト位置を含む論理行。末尾に改行があれば範囲に含める。
@@ -314,7 +322,7 @@ impl Buffer {
     }
 
     fn word_boundaries(&self) -> impl Iterator<Item = usize> + '_ {
-        WordSegmenter::new_dictionary(Default::default()).segment_str(self.text())
+        word_boundaries(self.text())
     }
 
     fn line_edge(&self, caret: usize, forward: bool) -> usize {

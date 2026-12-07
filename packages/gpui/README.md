@@ -13,8 +13,8 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 | 場所                   | 内容                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 46 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き                                                                                                                                                                                                                                                      |
-| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）、本文と IME の編集状態（`textarea`） |
-| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、複数行の入力欄 `Textarea`、字間を付けた字の `Tracked`） |
+| `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）、本文と IME の編集状態（`textarea`）、表示と元の Markdown の範囲の対応（`prose`） |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、複数行の入力欄 `Textarea`、Markdown の本文の表示と範囲選択 `ProseView`、字間を付けた字の `Tracked`） |
 | `proposed/tokens.json` | tokens.json に足す案（いまは無い）                                                                                                                                                                                                                                                                                                                                                                                              |
 | `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                                                                                                                                                                                                                                                                         |
 | `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                                                                                                                                                                                                                                                                    |
@@ -100,11 +100,13 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 
 `--capture` は、画面の外（-10000, -10000）にフォーカスを取らない窓を開き、GPUI の `Window::render_to_image`（`test-support` の feature）でアプリ自身が窓の中身を PNG に書きます。画面収録の権限は要りません。最後に、このアプリの外観（`NSApp.appearance`）だけを替えて、開いたままテーマが替わるかを確かめます（OS の設定は触りません）。
 
+`--page prose --capture <dir>` では、本文のページだけを各配色の Paper と Ink で書き出します。
+
 ## 見本の窓の引数
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
 - `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
-- `--page components|popover|diff|code|unified|split`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。
+- `--page components|popover|diff|code|unified|split|prose|prose-long`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。 `prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示します。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
 
@@ -138,6 +140,26 @@ let input = cx.new(|cx| {
 表示行数は既定で4〜12行です。上限を超えた分は欄の中でスクロールします。日本語の折り返しは GPUI の ICU に従い、約物が続くところは Lievre Sans の `halt` で詰めます。GPUI の折り返し規則によっては、小書きの仮名や長音記号が行頭に来ます。右から左に書く文字が混ざると、字の見た目とキャレットの移動順がずれることがあります。
 
 ダブルクリックで単語を、3回以上のクリックで改行を含む論理行を選びます。無効な欄もスクロールできます。変換中に欄をクリックすると変換中文字を確定してから選択します。変換中に `set_text` を呼ぶと、OS の入力側の変換は残ります。呼ぶ側は変換が終わってから呼びます。
+
+## Markdown の本文と範囲の印
+
+起動時に `lievre_gpui::ui::prose_view::init(cx)` を一度呼び、キーを割り当てます。本文は Entity にし、元の Markdown と範囲の印を渡します。
+
+```rust
+use lievre_gpui::ui::prose_view::{ProseMark, ProseView};
+
+let view = cx.new(|cx| {
+    ProseView::new("report", "**日付**を確認しました。".into(), cx)
+        .marks(vec![ProseMark { id: 9, range: 2..8, number: 1 }])
+        .active_mark(Some(9))
+});
+```
+
+本文をドラッグすると範囲を、ダブルクリックで語を、トリプルクリックで段落を選びます。選択を確定すると `ProseViewEvent::Selected { range }` を出します。`selected_range()` でも選択中の範囲を読めます。範囲は元の Markdown の UTF-8 バイトです。表示した字が選択の両端を決めます。間に挟まった Markdown の記号や改行は範囲に含まれます。⌘A と ⌘C（Linux・Windows は Ctrl+A と Ctrl+C）は、画面外も含めて元の Markdown を選び、そのままコピーします。
+
+印が重なった場所は地色が濃くなります。本文の印か余白の番号を押すと `ProseViewEvent::MarkClicked { id }` を出します。重なった本文を押したときは、強調中の印を優先します。呼び出し側で `set_marks` と `set_active_mark` を使って印と強調を更新できます。
+
+見出し、段落、箇条書き、引用、フェンス付きコードを表示します。行内の `**強調**`・`__強調__`・インラインコード・リンクを解釈します。表と入れ子のブロックは未対応です。本文は GPUI の ICU で折り返し、続く約物は Lievre Sans の `halt` で詰めます。高さを測って控え、見えるブロックだけを描きます。
 
 ## 下の帯と hover
 

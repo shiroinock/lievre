@@ -242,3 +242,52 @@ mod long_diff_tests {
         assert_eq!(diff.hunks.len(), 180);
     }
 }
+/// 架空のアプリの修正報告。長い見本では、末尾に確認記録を足す。
+pub fn prose(long: bool) -> (String, Vec<lievre_gpui::core::prose::ProseMark>) {
+    use std::fmt::Write as _;
+
+    use lievre_gpui::core::prose::ProseMark;
+
+    let mut source = String::from(concat!(
+        "# example-app の日付入力を修正\n\n",
+        "`parseDate` は **UTC の日付**を返します。従来は利用者のタイムゾーンで時刻を解釈していたため、",
+        "東京では同じ入力でも前日になる場合がありました。詳しい条件は[入力の仕様](https://example.com/dates)にまとめました。\n\n",
+        "## 変更と確認\n\n",
+        "- 入力 `2028-02-29` はうるう年の日付として受け付けます。\n",
+        "- 入力 `2027-02-29` には「その日付はありません」と表示します。\n\n",
+        "```ts\n",
+        "const date = parseDate(\"2028-02-29\");\n",
+        "date.toISOString(); // 2028-02-29T00:00:00.000Z\n",
+        "```\n\n",
+        "> 既存の設定で保存した日付は、更新後もそのまま使えます。\n\n",
+        "更新後のログでも、日付の値が端末の設定に左右されないことを確認しました。\n"
+    ));
+    let phrases = [
+        "UTC の日付",
+        "日付**を返します",
+        "うるう年の日付",
+        "既存の設定で保存した日付",
+    ];
+    let marks = phrases
+        .iter()
+        .enumerate()
+        .map(|(i, phrase)| {
+            let start = source.find(phrase).unwrap();
+            ProseMark {
+                id: i as u64 + 1,
+                number: i as u32 + 1,
+                range: start..start + phrase.len(),
+            }
+        })
+        .collect();
+    if long {
+        source.push_str("\n## 繰り返し確認の記録\n");
+        for index in 1..=4096 {
+            write!(
+                source,
+                "\n試験 {index} では、東京と UTC の設定で同じ日付を入力しました。どちらの設定でも保存した値は一致しました。\n"
+            ).unwrap();
+        }
+    }
+    (source, marks)
+}

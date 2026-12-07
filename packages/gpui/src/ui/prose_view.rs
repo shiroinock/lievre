@@ -1,0 +1,920 @@
+//! Markdown の本文を読み、元のバイト範囲を選ぶための部品。
+use std::{cell::RefCell, ops::Range, rc::Rc};
+
+use gpui::{
+    App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element,
+    ElementId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
+    InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, ListAlignment,
+    ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Point, Render, ShapedLine, SharedString, Style, Styled, TextAlign, TextRun, UnderlineStyle,
+    Window, WrappedLine, actions, div, fill, list, point, px, relative, size,
+};
+
+use super::{ActiveTheme, hsla, mono, sans, sans_halt};
+use crate::{
+    core::{
+        kinsoku, line,
+        prose::{self, Block, BlockMark, Kind, Position},
+        textarea::word_at,
+    },
+    tokens::{radius, space, text, weight},
+};
+
+pub use crate::core::prose::ProseMark;
+
+const CONTEXT: &str = "LievreProseView";
+const PADDING: f32 = space::S6;
+
+actions!(lievre_prose_view, [Copy, SelectAll]);
+
+/// 起動時に一度呼び、コピーと全選択のキーを割り当てる。
+pub fn init(cx: &mut App) {
+    let (copy, all) = if cfg!(target_os = "macos") {
+        ("cmd-c", "cmd-a")
+    } else {
+        ("ctrl-c", "ctrl-a")
+    };
+    cx.bind_keys([
+        KeyBinding::new(copy, Copy, Some(CONTEXT)),
+        KeyBinding::new(all, SelectAll, Some(CONTEXT)),
+    ]);
+}
+
+/// 本文の選択と、余白に出した範囲の印の操作。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProseViewEvent {
+    /// 選択を確定した。範囲は元の Markdown の UTF-8 バイト。
+    Selected { range: Range<usize> },
+    /// 本文の印か余白の番号を押した。
+    MarkClicked { id: u64 },
+}
+
+type Visible = Rc<RefCell<Vec<VisibleBlock>>>;
+
+#[derive(Clone, Copy)]
+struct Drag {
+    anchor: Position,
+    mark: Option<u64>,
+}
+
+/// 折り返す本文と範囲の印。高さは GPUI の可変高リストが測って控える。
+pub struct ProseView {
+    id: ElementId,
+    source: SharedString,
+    blocks: Rc<[Block]>,
+    marks: Rc<[Vec<BlockMark>]>,
+    gutter: Pixels,
+    active_mark: Option<u64>,
+    selection: Option<Range<usize>>,
+    drag: Option<Drag>,
+    pressed_mark: Option<u64>,
+    visible: Visible,
+    list: ListState,
+    body_size: Option<f32>,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<ProseViewEvent> for ProseView {}
+
+impl Focusable for ProseView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl ProseView {
+    /// 元の Markdown を渡して Entity を作る。選択とコピーはこの本文を参照する。
+    pub fn new(id: impl Into<ElementId>, source: SharedString, cx: &mut Context<Self>) -> Self {
+        let blocks = prose::parse(&source);
+        Self {
+            id: id.into(),
+            list: ListState::new(blocks.len(), ListAlignment::Top, px(space::S12)),
+            marks: vec![Vec::new(); blocks.len()].into(),
+            blocks: blocks.into(),
+            gutter: Pixels::ZERO,
+            source,
+            active_mark: None,
+            selection: None,
+            drag: None,
+            pressed_mark: None,
+            visible: Visible::default(),
+            body_size: None,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// 本文に付ける範囲の印を渡す。
+    pub fn marks(mut self, marks: Vec<ProseMark>) -> Self {
+        self.replace_marks(&marks);
+        self
+    }
+
+    /// 強調する印の ID を渡す。
+    pub fn active_mark(mut self, id: Option<u64>) -> Self {
+        self.active_mark = id;
+        self
+    }
+
+    /// 印を入れ替える。本文と選択はそのまま保つ。
+    pub fn set_marks(&mut self, marks: Vec<ProseMark>, cx: &mut Context<Self>) {
+        let gutter = self.gutter;
+        self.replace_marks(&marks);
+        if gutter != self.gutter {
+            self.list.remeasure();
+        }
+        self.pressed_mark = None;
+        if let Some(drag) = &mut self.drag {
+            drag.mark = None;
+        }
+        cx.notify();
+    }
+
+    /// 強調する印を切り替える。
+    pub fn set_active_mark(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
+        if self.active_mark != id {
+            self.active_mark = id;
+            cx.notify();
+        }
+    }
+
+    /// 元の Markdown の UTF-8 バイト範囲を返す。
+    pub fn selected_range(&self) -> Option<Range<usize>> {
+        self.selection.clone()
+    }
+
+    fn replace_marks(&mut self, marks: &[ProseMark]) {
+        let marks = prose::marks_by_block(&self.blocks, marks);
+        self.gutter = marks
+            .iter()
+            .map(|block| {
+                block
+                    .iter()
+                    .filter_map(|mark| mark.number)
+                    .map(number_width)
+                    .sum::<f32>()
+            })
+            .fold(0.0, f32::max)
+            .into();
+        self.marks = marks.into();
+    }
+
+    fn select(&mut self, selection: Option<Range<usize>>, cx: &mut Context<Self>) {
+        if self.selection != selection {
+            self.selection = selection;
+            cx.notify();
+        }
+    }
+
+    fn emit_selection(&self, cx: &mut Context<Self>) {
+        if let Some(range) = self.selected_range() {
+            cx.emit(ProseViewEvent::Selected { range });
+        }
+    }
+
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(range) = self.selected_range() {
+            cx.write_to_clipboard(ClipboardItem::new_string(self.source[range].to_owned()));
+        }
+    }
+
+    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.pressed_mark = None;
+        self.select(
+            (!self.source.is_empty()).then_some(0..self.source.len()),
+            cx,
+        );
+        self.emit_selection(cx);
+    }
+
+    fn number_at(&self, at: Point<Pixels>) -> Option<u64> {
+        self.visible
+            .borrow()
+            .iter()
+            .flat_map(|block| &block.numbers)
+            .find(|number| number.bounds.contains(&at))
+            .map(|number| number.id)
+    }
+
+    fn text_mark_at(&self, at: Point<Pixels>) -> Option<u64> {
+        let visible = self.visible.borrow();
+        let block = block_at(&visible, at)?;
+        let local = at - block.origin;
+        let row = block
+            .layout
+            .rows
+            .get((local.y / block.row_height) as usize)?;
+        let byte = block.layout.hit(local, block.row_height, true);
+        if !block.text_bounds.contains(&at) || byte >= row.range.end {
+            return None;
+        }
+        self.marks[block.index]
+            .iter()
+            .rev()
+            .filter(|mark| mark.range.contains(&byte))
+            .max_by_key(|mark| self.active_mark == Some(mark.id))
+            .map(|mark| mark.id)
+    }
+
+    fn position_at(&self, at: Point<Pixels>, character: bool) -> Option<Position> {
+        let visible = self.visible.borrow();
+        let block = block_at(&visible, at)?;
+        let offset = at - block.origin;
+        Some(Position {
+            block: block.index,
+            byte: block.layout.hit(offset, block.row_height, character),
+        })
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.drag = None;
+        self.pressed_mark = self.number_at(event.position);
+        if self.pressed_mark.is_some() {
+            return;
+        }
+        let Some(at) = self.position_at(event.position, event.click_count == 2) else {
+            return;
+        };
+        let block = &self.blocks[at.block];
+        let selection = match event.click_count {
+            0 | 1 => {
+                self.drag = Some(Drag {
+                    anchor: at,
+                    mark: self.text_mark_at(event.position),
+                });
+                None
+            }
+            2 => block.source_range(word_at(&block.text, at.byte)),
+            _ => Some(block.source_extent()),
+        };
+        self.select(selection, cx);
+        if event.click_count > 1 {
+            self.emit_selection(cx);
+        }
+    }
+
+    fn extend(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag
+            && let Some(end) = self.position_at(at, false)
+        {
+            self.select(prose::source_selection(&self.blocks, drag.anchor, end), cx);
+        }
+    }
+
+    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button == Some(MouseButton::Left) && self.drag.is_some() {
+            self.extend(event.position, cx);
+            let viewport = self.list.viewport_bounds();
+            let edge = px(space::S2);
+            let scroll = if event.position.y < viewport.top() + edge {
+                -edge
+            } else if event.position.y > viewport.bottom() - edge {
+                edge
+            } else {
+                Pixels::ZERO
+            };
+            if scroll != Pixels::ZERO {
+                self.list.scroll_by(scroll);
+                cx.notify();
+            }
+        }
+    }
+
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let viewport = self.list.viewport_bounds();
+        if let Some(id) = self.pressed_mark.take()
+            && viewport.contains(&event.position)
+            && self.number_at(event.position) == Some(id)
+        {
+            cx.emit(ProseViewEvent::MarkClicked { id });
+        }
+        if let Some(drag) = self.drag {
+            self.extend(event.position, cx);
+            self.drag = None;
+            if let Some(id) = drag.mark
+                && self.selection.is_none()
+                && viewport.contains(&event.position)
+                && self.text_mark_at(event.position) == Some(id)
+            {
+                cx.emit(ProseViewEvent::MarkClicked { id });
+            } else {
+                self.emit_selection(cx);
+            }
+        }
+    }
+}
+
+impl Render for ProseView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body_size = cx.theme().typography.body;
+        if self
+            .body_size
+            .replace(body_size)
+            .is_some_and(|size| size != body_size)
+        {
+            self.list.remeasure();
+        }
+        let visible = Visible::default();
+        self.visible = visible.clone();
+        let blocks = self.blocks.clone();
+        let marks = self.marks.clone();
+        let selection = self.selection.clone();
+        let active_mark = self.active_mark;
+        let gutter = self.gutter;
+        let list = list(self.list.clone(), move |index, _, _| {
+            Paragraph {
+                index,
+                blocks: blocks.clone(),
+                marks: marks.clone(),
+                active_mark,
+                selection: selection
+                    .as_ref()
+                    .and_then(|range| blocks[index].display_range(range.clone())),
+                gutter,
+                visible: visible.clone(),
+            }
+            .into_any_element()
+        })
+        .size_full()
+        .py(px(PADDING));
+
+        div()
+            .id(self.id.clone())
+            .size_full()
+            .overflow_hidden()
+            .bg(hsla(cx.palette().surface))
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::select_all))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .child(list)
+    }
+}
+
+struct Paragraph {
+    index: usize,
+    blocks: Rc<[Block]>,
+    marks: Rc<[Vec<BlockMark>]>,
+    active_mark: Option<u64>,
+    selection: Option<Range<usize>>,
+    gutter: Pixels,
+    visible: Visible,
+}
+
+struct VisibleBlock {
+    index: usize,
+    origin: Point<Pixels>,
+    text_bounds: Bounds<Pixels>,
+    row_height: Pixels,
+    layout: Rc<ParagraphLayout>,
+    numbers: Vec<NumberHit>,
+}
+
+fn block_at(visible: &[VisibleBlock], at: Point<Pixels>) -> Option<&VisibleBlock> {
+    // 段落の間の余白では、直前の段落の末尾を使う。
+    let index = visible
+        .partition_point(|block| block.origin.y <= at.y)
+        .saturating_sub(1);
+    visible.get(index)
+}
+
+#[derive(Clone, Copy)]
+struct NumberHit {
+    id: u64,
+    bounds: Bounds<Pixels>,
+}
+
+struct Number {
+    hit: NumberHit,
+    label: ShapedLine,
+    hitbox: Hitbox,
+}
+
+struct Placement {
+    origin: Point<Pixels>,
+    row_height: Pixels,
+    layout: Rc<ParagraphLayout>,
+    numbers: Vec<Number>,
+    prefix: Option<ShapedLine>,
+    text_hitbox: Hitbox,
+}
+
+type Measured = Rc<RefCell<Option<(Pixels, Rc<ParagraphLayout>)>>>;
+
+impl Paragraph {
+    fn insets(&self) -> (Pixels, Pixels) {
+        let indent = match self.blocks[self.index].kind {
+            Kind::Item(_) | Kind::Quote => space::S8,
+            Kind::Code => space::S2,
+            _ => 0.0,
+        };
+        (px(PADDING + indent) + self.gutter, px(PADDING))
+    }
+
+    fn top(&self) -> Pixels {
+        match self.blocks[self.index].kind {
+            Kind::Code => px(space::S2),
+            _ => Pixels::ZERO,
+        }
+    }
+
+    fn text_width(width: Pixels, insets: (Pixels, Pixels), code: bool) -> Pixels {
+        let code_padding = if code { px(space::S2) } else { Pixels::ZERO };
+        (width - insets.0 - insets.1 - code_padding).max(px(1.0))
+    }
+}
+
+impl Element for Paragraph {
+    type RequestLayoutState = Measured;
+    type PrepaintState = Placement;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, Measured) {
+        let measured = Measured::default();
+        let cache = measured.clone();
+        let blocks = self.blocks.clone();
+        let index = self.index;
+        let insets = self.insets();
+        let top = self.top();
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        let id = window.request_measured_layout(style, move |known, available, window, cx| {
+            let width = known.width.unwrap_or(match available.width {
+                AvailableSpace::Definite(width) => width,
+                _ => px(640.0),
+            });
+            let block = &blocks[index];
+            let font = font_size(block, cx);
+            let wrap_width = Self::text_width(width, insets, block.kind == Kind::Code);
+            let mut cache = cache.borrow_mut();
+            if cache.as_ref().is_none_or(|(width, _)| *width != wrap_width) {
+                *cache = Some((
+                    wrap_width,
+                    Rc::new(ParagraphLayout::new(block, font, wrap_width, window, cx)),
+                ));
+            }
+            let height = px(line::body(font)) * cache.as_ref().unwrap().1.rows.len();
+            size(width, height + top * 2.0 + px(space::S2))
+        });
+        (id, measured)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        measured: &mut Measured,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Placement {
+        let block = &self.blocks[self.index];
+        let insets = self.insets();
+        let width = Self::text_width(bounds.size.width, insets, block.kind == Kind::Code);
+        let font = font_size(block, cx);
+        let row_height = px(line::body(font));
+        let layout = match measured.borrow_mut().take() {
+            Some((last_width, layout)) if last_width == width => layout,
+            _ => Rc::new(ParagraphLayout::new(block, font, width, window, cx)),
+        };
+        let origin = bounds.origin + point(insets.0, self.top());
+        let text_hitbox = window.insert_hitbox(
+            Bounds::new(origin, size(width, row_height * layout.rows.len())),
+            HitboxBehavior::Normal,
+        );
+        let mut numbers = Vec::new();
+        let mut occupied = vec![Pixels::ZERO; layout.rows.len()];
+        let palette = cx.palette();
+        for mark in &self.marks[self.index] {
+            let Some(number) = mark.number else { continue };
+            let row = layout.row_for(mark.range.start);
+            let width = px(number_width(number) - space::S1);
+            let right = bounds.left() + px(PADDING) + self.gutter - px(space::S1) - occupied[row];
+            occupied[row] += width + px(space::S1);
+            let height = px(line::body(text::XS));
+            let top = origin.y + row_height * row + (row_height - height) / 2.0;
+            let bounds = Bounds::new(point(right - width, top), size(width, height));
+            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+            let color = if self.active_mark == Some(mark.id) {
+                palette.on_accent
+            } else {
+                palette.accent
+            };
+            numbers.push(Number {
+                hit: NumberHit {
+                    id: mark.id,
+                    bounds,
+                },
+                label: label(
+                    number.to_string().into(),
+                    hsla(color),
+                    text::XS,
+                    true,
+                    window,
+                ),
+                hitbox,
+            });
+        }
+        let prefix = match &block.kind {
+            Kind::Item(marker) => Some(label(
+                marker.clone().into(),
+                hsla(palette.muted),
+                font,
+                false,
+                window,
+            )),
+            _ => None,
+        };
+        Placement {
+            origin,
+            row_height,
+            layout,
+            numbers,
+            prefix,
+            text_hitbox,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut Measured,
+        placement: &mut Placement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Placement {
+            origin,
+            row_height,
+            layout,
+            numbers,
+            prefix,
+            text_hitbox,
+        } = placement;
+        let (origin, row_height) = (*origin, *row_height);
+        let palette = *cx.palette();
+        let accent = hsla(palette.accent);
+        let left = bounds.left() + px(PADDING) + self.gutter;
+        let height = row_height * layout.rows.len();
+        match self.blocks[self.index].kind {
+            Kind::Code => window.paint_quad(gpui::quad(
+                Bounds::new(
+                    point(left, bounds.top()),
+                    size(
+                        (bounds.right() - px(PADDING) - left).max(Pixels::ZERO),
+                        height + self.top() * 2.0,
+                    ),
+                ),
+                px(radius::SM),
+                hsla(palette.surface_sunken),
+                px(0.0),
+                gpui::transparent_black(),
+                gpui::BorderStyle::Solid,
+            )),
+            Kind::Quote => window.paint_quad(fill(
+                Bounds::new(point(left, origin.y), size(px(2.0), height)),
+                hsla(palette.border),
+            )),
+            _ => {}
+        }
+        // 本文、範囲の地色、行末の印を右の余白の手前で揃えて切る。
+        let text_bounds = Bounds::new(
+            origin,
+            size(
+                (bounds.right() - px(PADDING) - origin.x).max(Pixels::ZERO),
+                height,
+            ),
+        );
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: text_bounds,
+            }),
+            |window| {
+                let viewport = window.content_mask().bounds;
+                for (range, opacity) in mark_fills(&self.marks[self.index], self.active_mark) {
+                    layout.paint_range(
+                        range,
+                        origin,
+                        row_height,
+                        viewport,
+                        accent.opacity(opacity),
+                        window,
+                    );
+                }
+                if let Some(range) = &self.selection {
+                    layout.paint_range(
+                        range.clone(),
+                        origin,
+                        row_height,
+                        viewport,
+                        accent.opacity(0.24),
+                        window,
+                    );
+                }
+                for (line, row) in &layout.lines {
+                    let start = origin + point(Pixels::ZERO, row_height * *row);
+                    if start.y >= viewport.bottom() {
+                        break;
+                    }
+                    if start.y + line.size(row_height).height > viewport.top() {
+                        let _ = line.paint(start, row_height, TextAlign::Left, None, window, cx);
+                    }
+                }
+            },
+        );
+        if let Some(prefix) = prefix {
+            let _ = prefix.paint(
+                point(left, origin.y),
+                row_height,
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        }
+        window.set_cursor_style(CursorStyle::IBeam, text_hitbox);
+        for number in numbers.iter() {
+            let bounds = number.hit.bounds;
+            let color = if self.active_mark == Some(number.hit.id) {
+                accent
+            } else {
+                hsla(palette.accent_soft)
+            };
+            window.paint_quad(gpui::quad(
+                bounds,
+                px(radius::SM),
+                color,
+                px(0.0),
+                gpui::transparent_black(),
+                gpui::BorderStyle::Solid,
+            ));
+            let x = bounds.left() + (bounds.size.width - number.label.width) / 2.0;
+            let _ = number.label.paint(
+                point(x, bounds.top()),
+                bounds.size.height,
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+            window.set_cursor_style(CursorStyle::PointingHand, &number.hitbox);
+        }
+        self.visible.borrow_mut().push(VisibleBlock {
+            index: self.index,
+            origin,
+            text_bounds,
+            row_height,
+            layout: layout.clone(),
+            numbers: numbers.iter().map(|number| number.hit).collect(),
+        });
+    }
+}
+
+/// 重なった印を区間ごとに塗る。重なりが多くても本文を覆い隠さない濃さに留める。
+fn mark_fills(marks: &[BlockMark], active: Option<u64>) -> Vec<(Range<usize>, f32)> {
+    let mut edges = Vec::with_capacity(marks.len() * 2);
+    for mark in marks {
+        let strength = if active == Some(mark.id) { 2i64 } else { 1 };
+        edges.extend([(mark.range.start, strength), (mark.range.end, -strength)]);
+    }
+    edges.sort_unstable();
+    let mut strength = 0;
+    let mut start = 0;
+    let mut ranges = Vec::new();
+    for (end, change) in edges {
+        if strength > 0 && end > start {
+            ranges.push((start..end, 0.12 + (strength.min(4) - 1) as f32 * 0.06));
+        }
+        strength += change;
+        start = end;
+    }
+    ranges
+}
+
+fn number_width(number: u32) -> f32 {
+    let digits = number.checked_ilog10().unwrap_or(0) + 1;
+    text::XS * 0.5 * digits as f32 + space::S3
+}
+
+fn label(
+    text: SharedString,
+    color: Hsla,
+    font_size: f32,
+    numeric: bool,
+    window: &Window,
+) -> ShapedLine {
+    let weight = if numeric {
+        weight::BOLD
+    } else {
+        weight::REGULAR
+    };
+    let font = if numeric { mono(weight) } else { sans(weight) };
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color,
+        background_color: None,
+        underline: window.text_style().underline,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text, px(font_size), &[run], None)
+}
+
+fn font_size(block: &Block, cx: &App) -> f32 {
+    if block.kind == Kind::Code {
+        text::MONO_MIN
+    } else {
+        cx.theme().typography.body
+    }
+}
+
+struct Row {
+    range: Range<usize>,
+    line: usize,
+    line_start: usize,
+    x: Range<Pixels>,
+    newline: bool,
+}
+
+struct ParagraphLayout {
+    lines: Vec<(WrappedLine, usize)>,
+    rows: Vec<Row>,
+}
+
+impl ParagraphLayout {
+    fn new(block: &Block, font_size: f32, width: Pixels, window: &Window, cx: &App) -> Self {
+        let mut lines = Vec::new();
+        let mut rows = Vec::new();
+        let color = hsla(cx.palette().text);
+        let mut offset = 0;
+        let mut logical = block.text.split('\n').peekable();
+        while let Some(content) = logical.next() {
+            let runs = runs(block, content, offset, color, window.text_style().underline);
+            let line = window
+                .text_system()
+                .shape_text(
+                    SharedString::new(content),
+                    px(font_size),
+                    &runs,
+                    Some(width),
+                    None,
+                )
+                .expect("ProseView の文字を組版できない")
+                .pop()
+                .unwrap();
+            let first_row = rows.len();
+            let mut start = 0;
+            let mut left = Pixels::ZERO;
+            for (end, right) in line
+                .wrap_boundaries()
+                .iter()
+                .map(|boundary| {
+                    let glyph = &line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix];
+                    (glyph.index, glyph.position.x)
+                })
+                .chain([(line.len(), line.unwrapped_layout.width)])
+            {
+                let end = end.max(start);
+                rows.push(Row {
+                    range: offset + start..offset + end,
+                    line: lines.len(),
+                    line_start: offset,
+                    x: left..right,
+                    newline: false,
+                });
+                (start, left) = (end, right);
+            }
+            rows.last_mut().unwrap().newline = logical.peek().is_some();
+            offset += content.len() + 1;
+            lines.push((line, first_row));
+        }
+        Self { lines, rows }
+    }
+
+    fn row_for(&self, index: usize) -> usize {
+        self.rows
+            .partition_point(|row| row.range.start <= index)
+            .saturating_sub(1)
+    }
+
+    fn hit(&self, position: Point<Pixels>, row_height: Pixels, character: bool) -> usize {
+        let row_index = (position.y / row_height) as usize;
+        let Some(row) = self.rows.get(row_index) else {
+            return self.rows.last().unwrap().range.end;
+        };
+        let x = position.x + row.x.start;
+        if x <= row.x.start {
+            return row.range.start;
+        }
+        if x >= row.x.end {
+            return row.range.end;
+        }
+        let line = &self.lines[row.line].0.unwrapped_layout;
+        let index = if character {
+            line.index_for_x(x).unwrap_or(line.len)
+        } else {
+            line.closest_index_for_x(x)
+        };
+        (row.line_start + index).clamp(row.range.start, row.range.end)
+    }
+
+    fn paint_range(
+        &self,
+        range: Range<usize>,
+        origin: Point<Pixels>,
+        row_height: Pixels,
+        viewport: Bounds<Pixels>,
+        color: Hsla,
+        window: &mut Window,
+    ) {
+        let first_visible = ((viewport.top() - origin.y) / row_height) as usize;
+        let first = self.row_for(range.start).max(first_visible);
+        for (index, row) in self.rows.iter().enumerate().skip(first) {
+            let y = origin.y + row_height * index;
+            if y >= viewport.bottom() || row.range.start >= range.end {
+                break;
+            }
+            let start = row.range.start.max(range.start);
+            let end = row.range.end.min(range.end);
+            let newline = row.newline && range.end > row.range.end;
+            if start >= end && !newline {
+                continue;
+            }
+            let line = &self.lines[row.line].0.unwrapped_layout;
+            let left = line.x_for_index(start - row.line_start) - row.x.start;
+            let mut right = line.x_for_index(end - row.line_start) - row.x.start;
+            if newline {
+                right += px(space::S1);
+            }
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(origin.x + left.min(right), y),
+                    size((right - left).abs().max(px(1.0)), row_height),
+                ),
+                color,
+            ));
+        }
+    }
+}
+
+fn runs(
+    block: &Block,
+    text: &str,
+    offset: usize,
+    color: Hsla,
+    underline: Option<UnderlineStyle>,
+) -> Vec<TextRun> {
+    let punctuation = kinsoku::trim_pairs(text);
+    let fonts = [weight::REGULAR, weight::BOLD]
+        .map(|weight| [sans(weight), sans_halt(weight), mono(weight)]);
+    let in_ranges = |ranges: &[Range<usize>], i: usize| {
+        ranges
+            .get(ranges.partition_point(|range| range.end <= i))
+            .is_some_and(|range| range.contains(&i))
+    };
+    let mut runs: Vec<TextRun> = Vec::new();
+    for (i, ch) in text.char_indices() {
+        let bold = block.kind == Kind::Heading || in_ranges(&block.bold, offset + i);
+        let family = if block.kind == Kind::Code || in_ranges(&block.mono, offset + i) {
+            2
+        } else {
+            usize::from(in_ranges(&punctuation, i))
+        };
+        let font = &fonts[usize::from(bold)][family];
+        if let Some(run) = runs.last_mut().filter(|run| run.font == *font) {
+            run.len += ch.len_utf8();
+        } else {
+            runs.push(TextRun {
+                len: ch.len_utf8(),
+                font: font.clone(),
+                color,
+                background_color: None,
+                underline,
+                strikethrough: None,
+            });
+        }
+    }
+    runs
+}

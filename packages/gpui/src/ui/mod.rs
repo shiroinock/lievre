@@ -9,6 +9,7 @@ mod hover;
 pub mod kbd;
 pub mod markdown;
 pub mod popover;
+pub mod prose_view;
 pub mod segmented;
 pub mod split;
 pub mod status_bar;

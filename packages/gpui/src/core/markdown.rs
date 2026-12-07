@@ -82,11 +82,11 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
     blocks
 }
 
-fn run(text: &str, byte: u8) -> usize {
+pub(super) fn run(text: &str, byte: u8) -> usize {
     text.bytes().take_while(|&b| b == byte).count()
 }
 
-fn heading(text: &str) -> Option<&str> {
+pub(super) fn heading(text: &str) -> Option<&str> {
     let count = run(text, b'#');
     (1..=6)
         .contains(&count)
@@ -94,7 +94,7 @@ fn heading(text: &str) -> Option<&str> {
         .flatten()
 }
 
-fn bullet(text: &str) -> Option<&str> {
+pub(super) fn bullet(text: &str) -> Option<&str> {
     if let [b'-' | b'*' | b'+', b' ', ..] = text.as_bytes() {
         Some(&text[2..])
     } else {
@@ -102,7 +102,7 @@ fn bullet(text: &str) -> Option<&str> {
     }
 }
 
-fn ordered(text: &str) -> Option<(&str, &str)> {
+pub(super) fn ordered(text: &str) -> Option<(&str, &str)> {
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 {
         return None;
@@ -114,7 +114,7 @@ fn ordered(text: &str) -> Option<(&str, &str)> {
     Some((&text[..digits + 1], item))
 }
 
-fn quote(text: &str) -> Option<&str> {
+pub(super) fn quote(text: &str) -> Option<&str> {
     if text == ">" {
         Some("")
     } else {
@@ -123,7 +123,7 @@ fn quote(text: &str) -> Option<&str> {
 }
 
 /// 同じ数のバッククォートで囲われたコードを拾う。
-fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
+pub(super) fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
     let mut rest = &text[delimiter..];
     while let Some(start) = rest.find('`') {
         let count = run(&rest[start..], b'`');
@@ -136,7 +136,7 @@ fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
     None
 }
 
-fn link(text: &str) -> Option<(&str, &str)> {
+pub(super) fn link(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix('[')?;
     let (end, _) = unescaped_chars(text).find(|&(_, c)| matches!(c, '[' | ']'))?;
     let label = &text[..end];
