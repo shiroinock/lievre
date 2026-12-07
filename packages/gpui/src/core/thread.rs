@@ -1,6 +1,7 @@
 //! コメントのスレッドと、幅ごとに測ったカードの高さの控え。
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use super::plain_text::excerpt;
 use crate::tokens::{Typography, space};
 
 /// 表示に使うスレッド 1 本。本文の範囲の位置は呼び出し側が持つ。
@@ -94,17 +95,7 @@ impl AnswerMark {
 /// 引用の空白をまとめ、160 字までの抜粋にする。収まらなければ最後の字を `…` にする。
 /// 描画側ではさらに表示幅に合わせて行数を制限する。
 pub fn quote_excerpt(source: &str) -> String {
-    const LIMIT: usize = 160;
-    let mut chars = source
-        .split_whitespace()
-        .flat_map(|word| std::iter::once(' ').chain(word.chars()))
-        .skip(1);
-    let mut excerpt: String = chars.by_ref().take(LIMIT).collect();
-    if chars.next().is_some() {
-        excerpt.pop();
-        excerpt.push('…');
-    }
-    excerpt
+    excerpt(source, 160)
 }
 
 pub(crate) const BORDER: f32 = 1.0;
@@ -249,6 +240,20 @@ mod tests {
         assert_eq!(
             quote_excerpt(&"日".repeat(161)),
             format!("{}…", "日".repeat(159))
+        );
+    }
+
+    #[test]
+    fn quote_excerpt_drops_invisible_direction_marks_before_truncating() {
+        assert_eq!(
+            quote_excerpt(
+                "\u{202A}\u{202B}日\u{202C}\u{202D}\u{202E}付 \u{200B} \u{2066}\u{2067}\u{2068}確認\u{2069}"
+            ),
+            "日付 確認"
+        );
+        assert_eq!(
+            quote_excerpt(&format!("{}日付", "\u{200B}".repeat(160))),
+            "日付"
         );
     }
 

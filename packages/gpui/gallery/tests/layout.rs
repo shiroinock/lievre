@@ -3309,10 +3309,10 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
             let sent = Rc::new(Cell::new(0));
             let measured = Rc::new(Cell::new(0.0));
             let cache = Rc::new(RefCell::new(ThreadHeightCache::default()));
-            let shot = bench.shoot({
+            let draw = {
                 let (events, sent, measured) = (events.clone(), sent.clone(), measured.clone());
                 let thread = thread.clone();
-                move |window, cx| {
+                move |window: &mut Window, cx: &mut App| {
                     measured.set(f32::from(thread_height(
                         &thread,
                         px(width),
@@ -3341,7 +3341,8 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
                     }
                     div().w(px(width)).child(card).into_any_element()
                 }
-            });
+            };
+            let shot = bench.shoot(draw.clone());
             let colored = |color| {
                 shot.quads
                     .iter()
@@ -3351,7 +3352,7 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
             };
             let frame = colored(p.surface);
             let quote = colored(p.surface_sunken);
-            let rule = colored(p.accent);
+            let rule = colored(p.border);
             let state = colored(p.info_soft);
             let answer = colored(p.success_soft);
             let label = format!("{} 幅 {width} フッター {footer}", mode.name());
@@ -3370,7 +3371,7 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
                 problems.push(format!("{label} の引用と状態の位置が違う"));
             }
             if rule.origin != quote.origin
-                || rule.size.width != 4.0
+                || rule.size.width != 2.0
                 || rule.size.height != quote.size.height
                 || quote.size.height != 3.0 * line::tight(text::SM) + 8.0
             {
@@ -3399,6 +3400,28 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
                 problems.push(format!("{label} の答えの印と名前が上下中央に揃わない"));
             }
             if footer {
+                bench.cx.update(|window, cx| window.blur(cx));
+                bench.cx.simulate_keystrokes("tab");
+                bench.cx.update(|window, cx| window.focus_next(cx));
+                let focused = bench.shoot(draw);
+                let has_ring = bench.cx.update(|window, _| {
+                    let scale = window.scale_factor();
+                    window.painted_quads().iter().any(|quad| {
+                        quad.border_color == hsla(p.focus)
+                            && quad.border_widths.top.0 / scale == 2.0
+                            && quad.border_widths.left.0 / scale == 2.0
+                            && quad.bounds.size.width.0 / scale == width - 18.0
+                    })
+                });
+                let focused_frame = focused
+                    .quads
+                    .iter()
+                    .find(|quad| quad.color == Some(hsla(p.surface)));
+                if !has_ring || focused_frame.map(|quad| quad.bounds) != Some(frame) {
+                    problems.push(format!(
+                        "{label} のキーボードフォーカスの輪郭またはカードの高さが違う"
+                    ));
+                }
                 bench.cx.simulate_click(
                     gpui::point(px(quote.left() + 8.0), px(quote.top() + 8.0)),
                     gpui::Modifiers::default(),
@@ -3423,6 +3446,45 @@ fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
             without_footer[1] > without_footer[0],
             "幅が狭ければ本文の行が増える"
         );
+
+        let mut theme = theme;
+        theme.typography = tokens::INTERFACE;
+        bench
+            .cx
+            .update(|_, cx| cx.set_global(LievreTheme(theme.clone())));
+        let p = theme.palette();
+        let data = ThreadData {
+            quote: None,
+            state: ThreadState::Open,
+            ..thread.clone()
+        };
+        let measured = Rc::new(Cell::new(0.0));
+        let shot = bench.shoot({
+            let measured = measured.clone();
+            move |window, cx| {
+                let width = px(228.0);
+                measured.set(f32::from(thread_height(
+                    &data, width, None, None, window, cx,
+                )));
+                div()
+                    .w(width)
+                    .child(ThreadCard::new("thread-read-only", data.clone()))
+                    .into_any_element()
+            }
+        });
+        let frame = shot
+            .quads
+            .iter()
+            .find(|quad| quad.color == Some(hsla(p.surface)))
+            .expect("引用なしのカードの地色");
+        if (frame.bounds.size.height - measured.get()).abs() > 0.25 {
+            problems.push(format!(
+                "{} の引用なし・未解決・INTERFACE・クリックなしで実高 {} と測定 {} が違う",
+                mode.name(),
+                frame.bounds.size.height,
+                measured.get()
+            ));
+        }
     }
     bench.set_theme(tokens::COMFORTABLE);
     rows.push(Row {

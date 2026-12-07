@@ -9,7 +9,7 @@ use super::banner::one_line;
 use super::button::{Badge, Tone};
 use super::markdown::MarkdownText;
 use super::{ActiveTheme, hsla, sans};
-use crate::core::{line, thread as core};
+use crate::core::{line, plain_text::excerpt, thread as core};
 use crate::tokens::{Palette, radius, space, text, weight};
 
 pub use core::{
@@ -82,12 +82,20 @@ impl RenderOnce for ThreadCard {
             content(&self.data, cx)
                 .id("thread-content")
                 .when_some(self.on_click, |el, f| {
+                    let label = accessible_label(&self.data, self.selected);
                     let event = ThreadCardEvent::Clicked { id: self.data.id };
                     el.focusable()
                         .tab_stop(true)
                         .role(gpui::Role::Button)
+                        .aria_label(label)
                         .cursor_pointer()
-                        .focus_visible(move |style| style.bg(focus.opacity(0.12)))
+                        // 枠と内側の間隔を負のマージンで相殺し、測った高さを保つ。
+                        .p(px(2.0))
+                        .m(px(-4.0))
+                        .rounded(px(radius::MD))
+                        .border_2()
+                        .border_color(gpui::transparent_black())
+                        .focus_visible(move |style| style.border_color(focus))
                         .on_click(move |_, window, cx| f(&event, window, cx))
                 });
         div()
@@ -109,6 +117,20 @@ impl RenderOnce for ThreadCard {
                     .map(|footer| div().flex_none().min_w_0().child(footer)),
             )
     }
+}
+
+fn accessible_label(data: &ThreadData, selected: bool) -> String {
+    let author = data.entries.first().map(|entry| one_line(&entry.author));
+    let quote = data.quote.as_deref().map(|quote| excerpt(quote, 48));
+    author
+        .as_deref()
+        .into_iter()
+        .chain(quote.as_deref())
+        .chain([data.state.badge().label])
+        .chain(selected.then_some("選択中"))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 /// 指定した外幅でカードを組み、描画せずに高さを返す。フッターにはその要素の実高を渡す。
@@ -194,7 +216,7 @@ fn quote_element(quote: String, p: &Palette) -> Div {
         .overflow_hidden()
         .rounded(px(radius::SM))
         .bg(hsla(p.surface_sunken))
-        .child(div().flex_none().w(px(space::S1)).bg(hsla(p.accent)))
+        .child(div().flex_none().w(px(2.0)).bg(hsla(p.border)))
         .child(
             div()
                 .flex_1()
