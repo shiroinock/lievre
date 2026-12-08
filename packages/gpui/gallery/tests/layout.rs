@@ -3495,6 +3495,21 @@ fn composer_events(bench: &mut Bench) {
     );
 
     bench.cx.simulate_input("を確認");
+    for expected in [
+        vec![Changed {
+            text: "parseDateの日付を確認".into(),
+        }],
+        vec![],
+    ] {
+        bench
+            .cx
+            .update(|_, cx| composer.update(cx, |area, cx| area.flush_draft(cx)));
+        assert_eq!(
+            events.borrow_mut().drain(..).collect::<Vec<_>>(),
+            expected,
+            "flush_draft は保留中の下書きを1回だけ通知する"
+        );
+    }
     let edited = bench.shoot(draw.clone());
     click_composer_button(bench, composer_buttons(&edited).1);
     let sending = bench.shoot(draw.clone());
