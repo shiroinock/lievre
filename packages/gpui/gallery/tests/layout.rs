@@ -43,6 +43,10 @@ use lievre_gpui::ui::status_bar::{self, KeyHint, StatusBar, StatusItem};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
 use lievre_gpui::ui::textarea::{self, Textarea, TextareaEvent};
+use lievre_gpui::ui::thread_card::{
+    AnswerMark, ThreadCard, ThreadCardEvent, ThreadData, ThreadEntry, ThreadHeightCache,
+    ThreadRole, ThreadState, thread_height,
+};
 use lievre_gpui::ui::unified::{self, UnifiedDiff, UnifiedDiffEvent};
 use lievre_gpui::ui::{LievreTheme, hsla, mono, sans, sans_palt};
 
@@ -3231,6 +3235,10 @@ fn main() -> ExitCode {
         prose_mark_gutter(&mut bench);
         return report(&rows);
     }
+    if std::env::args().any(|arg| arg == "--thread") {
+        thread_cards(&mut bench, &mut rows);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -3252,6 +3260,7 @@ fn main() -> ExitCode {
     prose_view(&mut bench, &mut rows);
     prose_selection_regressions(&mut bench);
     prose_mark_gutter(&mut bench);
+    thread_cards(&mut bench, &mut rows);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -3263,6 +3272,230 @@ fn main() -> ExitCode {
     headings(&mut bench, &mut rows);
 
     report(&rows)
+}
+
+fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let thread = ThreadData {
+        id: "parse-date".into(),
+        quote: Some("日付を入力したときは、実在する日付か確認してから保存する。".repeat(7)),
+        state: ThreadState::Outdated,
+        entries: vec![
+            ThreadEntry {
+                author: "レビュアー".into(),
+                role: ThreadRole::Author,
+                time: "09:30".into(),
+                body: "日付の例を足してください。".into(),
+                answer: None,
+            },
+            ThreadEntry {
+                author: "Claude".into(),
+                role: ThreadRole::Reply,
+                time: "09:38".into(),
+                body: "# 日付の試験\n\n- `parseDate` は入力を受け取り、うるう日や月末に実在する日付を保存します。\n- 不正な日付を受け取った場合は入力欄へ戻し、理由を表示します。\n\n```ts\nparseDate('2028-02-29');\nparseDate('2027-02-29');\n```\n\n読み戻した値が保存時と同じことも確かめます。".into(),
+                answer: Some(AnswerMark::Filled),
+            },
+        ],
+    };
+    let mut problems = Vec::new();
+    for mode in [Mode::Paper, Mode::Ink] {
+        let theme = Theme::new(SCHEMES[0].clone(), mode);
+        bench
+            .cx
+            .update(|_, cx| cx.set_global(LievreTheme(theme.clone())));
+        let p = theme.palette();
+        let mut without_footer = Vec::new();
+        for (width, footer) in [(380.0, false), (228.0, false), (228.0, true)] {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let sent = Rc::new(Cell::new(0));
+            let measured = Rc::new(Cell::new(0.0));
+            let cache = Rc::new(RefCell::new(ThreadHeightCache::default()));
+            let draw = {
+                let (events, sent, measured) = (events.clone(), sent.clone(), measured.clone());
+                let thread = thread.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    measured.set(f32::from(thread_height(
+                        &thread,
+                        px(width),
+                        footer.then(|| px(32.0)),
+                        Some(&mut cache.borrow_mut()),
+                        window,
+                        cx,
+                    )));
+                    let mut card = ThreadCard::new("thread-test", thread.clone())
+                        .selected(footer)
+                        .on_click({
+                            let events = events.clone();
+                            move |event, _, _| events.borrow_mut().push(event.clone())
+                        });
+                    if footer {
+                        card = card.footer(
+                            div().flex().h(px(32.0)).child(
+                                Button::new("send-test", "送る")
+                                    .size(ButtonSize::Sm)
+                                    .on_click({
+                                        let sent = sent.clone();
+                                        move |_, _, _| sent.set(sent.get() + 1)
+                                    }),
+                            ),
+                        );
+                    }
+                    div().w(px(width)).child(card).into_any_element()
+                }
+            };
+            let shot = bench.shoot(draw.clone());
+            let colored = |color| {
+                shot.quads
+                    .iter()
+                    .find(|quad| quad.color == Some(hsla(color)))
+                    .unwrap()
+                    .bounds
+            };
+            let frame = colored(p.surface);
+            let quote = colored(p.surface_sunken);
+            let rule = colored(p.border);
+            let state = colored(p.info_soft);
+            let answer = colored(p.success_soft);
+            let label = format!("{} 幅 {width} フッター {footer}", mode.name());
+            if (frame.size.height - measured.get()).abs() > 0.25 {
+                problems.push(format!(
+                    "{label} の実高 {} と測定 {} が違う",
+                    frame.size.height,
+                    measured.get()
+                ));
+            }
+            if (quote.top() - frame.top() - 13.0).abs() > TOL_Y
+                || (quote.left() - frame.left() - 13.0).abs() > TOL_X
+                || (frame.right() - state.right() - 13.0).abs() > TOL_X
+                || (state.top() - quote.top()).abs() > TOL_Y
+            {
+                problems.push(format!("{label} の引用と状態の位置が違う"));
+            }
+            if rule.origin != quote.origin
+                || rule.size.width != 2.0
+                || rule.size.height != quote.size.height
+                || quote.size.height != 3.0 * line::tight(text::SM) + 8.0
+            {
+                problems.push(format!("{label} の引用線または 3 行の高さが違う"));
+            }
+            let label_line = shot
+                .lines
+                .iter()
+                .find(|line| {
+                    line.left > answer.left()
+                        && line.right < answer.right()
+                        && answer.top() <= line.underline
+                        && line.underline <= answer.bottom()
+                })
+                .expect("答えの印の字");
+            let name_line = shot
+                .lines
+                .iter()
+                .find(|line| {
+                    (line.left - quote.left()).abs() < TOL_X
+                        && answer.top() <= line.underline
+                        && line.underline <= answer.bottom()
+                })
+                .expect("返事を書いた人の字");
+            if (label_line.underline - name_line.underline).abs() > TOL_Y {
+                problems.push(format!("{label} の答えの印と名前が上下中央に揃わない"));
+            }
+            if footer {
+                bench.cx.update(|window, cx| window.blur(cx));
+                bench.cx.simulate_keystrokes("tab");
+                bench.cx.update(|window, cx| window.focus_next(cx));
+                let focused = bench.shoot(draw);
+                let has_ring = bench.cx.update(|window, _| {
+                    let scale = window.scale_factor();
+                    window.painted_quads().iter().any(|quad| {
+                        quad.border_color == hsla(p.focus)
+                            && quad.border_widths.top.0 / scale == 2.0
+                            && quad.border_widths.left.0 / scale == 2.0
+                            && quad.bounds.size.width.0 / scale == width - 18.0
+                    })
+                });
+                let focused_frame = focused
+                    .quads
+                    .iter()
+                    .find(|quad| quad.color == Some(hsla(p.surface)));
+                if !has_ring || focused_frame.map(|quad| quad.bounds) != Some(frame) {
+                    problems.push(format!(
+                        "{label} のキーボードフォーカスの輪郭またはカードの高さが違う"
+                    ));
+                }
+                bench.cx.simulate_click(
+                    gpui::point(px(quote.left() + 8.0), px(quote.top() + 8.0)),
+                    gpui::Modifiers::default(),
+                );
+                bench.cx.simulate_click(
+                    gpui::point(px(quote.left() + 16.0), px(frame.bottom() - 29.0)),
+                    gpui::Modifiers::default(),
+                );
+                assert_eq!(
+                    *events.borrow(),
+                    [ThreadCardEvent::Clicked {
+                        id: "parse-date".into()
+                    }]
+                );
+                assert_eq!(sent.get(), 1, "フッターのボタンを押せる");
+                assert_eq!(frame.size.height, without_footer[1] + 44.0);
+            } else {
+                without_footer.push(frame.size.height);
+            }
+        }
+        assert!(
+            without_footer[1] > without_footer[0],
+            "幅が狭ければ本文の行が増える"
+        );
+
+        let mut theme = theme;
+        theme.typography = tokens::INTERFACE;
+        bench
+            .cx
+            .update(|_, cx| cx.set_global(LievreTheme(theme.clone())));
+        let p = theme.palette();
+        let data = ThreadData {
+            quote: None,
+            state: ThreadState::Open,
+            ..thread.clone()
+        };
+        let measured = Rc::new(Cell::new(0.0));
+        let shot = bench.shoot({
+            let measured = measured.clone();
+            move |window, cx| {
+                let width = px(228.0);
+                measured.set(f32::from(thread_height(
+                    &data, width, None, None, window, cx,
+                )));
+                div()
+                    .w(width)
+                    .child(ThreadCard::new("thread-read-only", data.clone()))
+                    .into_any_element()
+            }
+        });
+        let frame = shot
+            .quads
+            .iter()
+            .find(|quad| quad.color == Some(hsla(p.surface)))
+            .expect("引用なしのカードの地色");
+        if (frame.bounds.size.height - measured.get()).abs() > 0.25 {
+            problems.push(format!(
+                "{} の引用なし・未解決・INTERFACE・クリックなしで実高 {} と測定 {} が違う",
+                mode.name(),
+                frame.bounds.size.height,
+                measured.get()
+            ));
+        }
+    }
+    bench.set_theme(tokens::COMFORTABLE);
+    rows.push(Row {
+        name: "ThreadCard 余白・引用線・答えの印・測定高".into(),
+        height: 0.0,
+        l: 0.0,
+        r: 0.0,
+        t: 0.0,
+        b: 0.0,
+        problems,
+    });
 }
 
 fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {

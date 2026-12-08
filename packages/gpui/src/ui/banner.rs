@@ -6,7 +6,7 @@ use gpui::{
 
 use super::button::{Badge, Button, Size, Variant};
 use super::{ActiveTheme, hsla, sans};
-use crate::core::{color::Color, line};
+use crate::core::{color::Color, line, plain_text::one_line_chars};
 use crate::tokens::{Palette, space, text, weight};
 
 pub use super::button::Tone;
@@ -79,24 +79,9 @@ fn background(p: &Palette, tone: Tone) -> Color {
     }
 }
 
-/// 表示の並びを偽れる、向きを変える制御(埋め込み・上書き・分離・ALM)とゼロ幅の空白。
-/// 絵文字や文字のつながりに使う ZWJ・ZWNJ と、LRM・RLM は残す。
-fn invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{200B}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 /// 見えない文字を除き、制御文字と空白を区切りとして、前後を落として続く空白を1つにする。
 pub(super) fn one_line(text: &str) -> String {
-    text.chars()
-        .filter(|c| !invisible(*c))
-        .collect::<String>()
-        .split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    one_line_chars(text).collect()
 }
 
 impl RenderOnce for Banner {

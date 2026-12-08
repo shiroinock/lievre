@@ -226,6 +226,40 @@ pub fn long_diff() -> (String, String, lievre_gpui::core::diff::FileDiff) {
 }
 
 /// 架空のアプリの修正報告。長い見本では、末尾に確認記録を足す。
+pub fn threads() -> [lievre_gpui::core::thread::ThreadData; 3] {
+    use lievre_gpui::core::thread::{AnswerMark, ThreadData, ThreadEntry, ThreadRole, ThreadState};
+
+    [
+        ("date-open", ThreadState::Open, "parseDate は入力の日付が実在するか確かめてから保存します。入力欄で間違いに気づけるよう、うるう日と月末を含む日付の試験を追加しました。読み込んだ日付は元の値のまま表示します。"),
+        ("date-resolved", ThreadState::Resolved, "日付の前後の空白は入力欄で取り除きます。"),
+        ("date-outdated", ThreadState::Outdated, "保存した日付を時刻に変換して一覧に並べます。"),
+    ]
+    .map(|(id, state, quote)| {
+        let mut entries = vec![ThreadEntry {
+            author: "レビュアー".into(),
+            role: ThreadRole::Author,
+            body: "`parseDate` を通る値をいくつか例に挙げてもらえますか。".into(),
+            time: "09:30".into(),
+            answer: None,
+        }];
+        entries.extend([
+            ("09:38", AnswerMark::Filled, "うるう日と月末の例を追加しました。"),
+            ("09:42", AnswerMark::Unknown, "空白を除く位置は、入力欄と取り込みで揃えるか確認したいです。"),
+            ("09:45", AnswerMark::Declined, "既存の形式を保つため、保存時に時刻は付けません。"),
+        ].map(|(time, answer, body)| ThreadEntry {
+            author: "Claude".into(),
+            role: ThreadRole::Reply,
+            body: body.into(),
+            time: time.into(),
+            answer: Some(answer),
+        }));
+        if state == ThreadState::Open {
+            entries[1].body.push_str("\n\n- `2028-02-29` は保存できます。\n- `2027-02-29` と `2028-04-31` は入力欄に理由を表示します。\n\n時差によって日付が変わらないよう、保存から読み戻す試験も足しました。");
+        }
+        ThreadData { id: id.into(), quote: Some(quote.into()), entries, state }
+    })
+}
+
 pub fn prose(long: bool) -> (String, Vec<lievre_gpui::core::prose::ProseMark>) {
     use std::fmt::Write as _;
 
