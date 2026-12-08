@@ -3,6 +3,7 @@ pub mod banner;
 pub mod button;
 pub mod checkbox;
 pub mod code_view;
+pub mod composer;
 pub mod diff;
 pub mod file_list;
 mod hover;

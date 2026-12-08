@@ -1,7 +1,8 @@
 //! Button and Badge, after .lv-button and .lv-badge in lievre.css.
 use gpui::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, Bounds, ClickEvent, Div, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, RenderOnce, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 use super::{ActiveTheme, hsla, sans};
@@ -170,7 +171,77 @@ impl RenderOnce for Button {
             } else {
                 self.label.into_any_element()
             });
-        ring.child(button)
+        ButtonElement {
+            inner: ring.child(button),
+            disabled: self.disabled,
+        }
+    }
+}
+
+// Div の読み上げ設定には disabled がないので、同じ枠のノードに状態を足す。
+struct ButtonElement {
+    inner: Stateful<Div>,
+    disabled: bool,
+}
+
+impl Element for ButtonElement {
+    type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
+    type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.inner)
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.inner.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<gpui::Role> {
+        self.inner.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
+        self.inner.write_a11y_info(node);
+        if self.disabled {
+            node.set_disabled();
+        }
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.inner
+            .prepaint(id, inspector, bounds, layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.inner
+            .paint(id, inspector, bounds, layout, prepaint, window, cx);
     }
 }
 
@@ -242,5 +313,20 @@ mod tests {
         assert_eq!(Size::Md.font_size(), 14.0);
         assert_eq!(Size::Sm.font_size(), 13.0);
         assert_eq!(line::tight(Size::Sm.font_size()), 20.0);
+    }
+
+    #[test]
+    fn disabled_button_exposes_its_state_and_label() {
+        for disabled in [false, true] {
+            let element = ButtonElement {
+                inner: div().id("send").role(gpui::Role::Button).aria_label("送る"),
+                disabled,
+            };
+            let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+            element.write_a11y_info(&mut node);
+            assert_eq!(node.role(), gpui::Role::Button);
+            assert_eq!(node.label(), Some("送る"));
+            assert_eq!(node.is_disabled(), disabled);
+        }
     }
 }

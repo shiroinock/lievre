@@ -1,6 +1,6 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long|thread]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long|thread|composer]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
@@ -11,6 +11,7 @@
 //!                                              the same diff side by side, in SplitDiff
 //!   lievre-gpui-gallery --page prose|prose-long [--measure]
 //!   lievre-gpui-gallery --page thread [--measure]
+//!   lievre-gpui-gallery --page composer
 //!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture; --page で絞れる)
@@ -67,9 +68,10 @@ fn args() -> Result<Args, String> {
                     "prose" => Page::Prose,
                     "prose-long" => Page::ProseLong,
                     "thread" => Page::Thread,
+                    "composer" => Page::Composer,
                     v => {
                         return Err(format!(
-                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long・thread のどれか"
+                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long・thread・composer のどれか"
                         ));
                     }
                 });
@@ -132,7 +134,7 @@ fn main() {
     gpui_platform::application().run(move |cx: &mut App| {
         lievre_gpui::ui::load_fonts(cx);
         lievre_gpui::ui::code_view::init(cx);
-        lievre_gpui::ui::textarea::init(cx);
+        lievre_gpui::ui::composer::init(cx);
         lievre_gpui::ui::prose_view::init(cx);
         let mode = args.theme.resolve(is_dark(cx.window_appearance()));
         cx.set_global(LievreTheme(Theme::new(args.scheme, mode)));
@@ -189,6 +191,7 @@ mod capture {
             Page::Prose,
             Page::ProseLong,
             Page::Thread,
+            Page::Composer,
         ] {
             if only.is_some_and(|only| page != only) {
                 continue;

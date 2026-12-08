@@ -245,6 +245,15 @@ impl Textarea {
         self
     }
 
+    pub(super) fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        self.disabled = disabled;
+        cx.notify();
+    }
+
+    pub(super) fn is_composing(&self) -> bool {
+        self.buffer.marked_range().is_some()
+    }
+
     /// 確定した本文を返す。IME の変換中は変換開始前の本文を返す。
     pub fn text(&self) -> &str {
         self.buffer.committed_text()

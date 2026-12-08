@@ -14,7 +14,7 @@ lievre の部品を GPUI（Zed の UI フレームワーク）で描く Rust の
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/tokens.rs`        | `pnpm run tokens` が書き出したもの（手で直さない）。色の `Palette`（Paper / Ink の 46 個）、配色の `Scheme`（`LIEVRE`・`SLATE`）、字・太さ・行の高さ・余白・角・密度・動き                                                                                                                                                                                                                                                      |
 | `src/core/`            | 描画に依らない中核（@lievre/tui の `src/core` と同じ考え方）。色とコントラスト、配色の JSON の読み込み（`schemes`）、4px の格子の行の高さ、テーマと外観、禁則の検査と約物の詰め、全文の差分の形、tree-sitter の色分け（`syntax`）と選択（`code`）、本文と IME の編集状態（`textarea`）、表示と元の Markdown の範囲の対応（`prose`） |
-| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、複数行の入力欄 `Textarea`、Markdown の本文の表示と範囲選択 `ProseView`、コメントのスレッド `ThreadCard`、字間を付けた字の `Tracked`） |
+| `src/ui/`              | gpui の側。テーマの global（`LievreTheme`）、書体、部品（Button・Badge・Checkbox・GutterCheckbox・Kbd・Text・Heading・Tabs（選ぶ口と横に流れる並び）、知らせの帯 `Banner`、左の帯のファイルの一覧 `FileList`（行 `FileListItem`・見出し `FileListGroup`）、コードの表示 `CodeView`、1列の差分の全文 `UnifiedDiff` と左右の差分 `SplitDiff`（どちらも hunk の溝つき）、切り替え `SegmentedControl`、複数行の入力欄 `Textarea`、Markdown の本文の表示と範囲選択 `ProseView`、コメントのスレッド `ThreadCard`、コメントを書く欄 `Composer`、字間を付けた字の `Tracked`） |
 | `proposed/tokens.json` | tokens.json に足す案（いまは無い）                                                                                                                                                                                                                                                                                                                                                                                              |
 | `fonts.json`           | lievre-fonts の公開のリリースから取る書体とハッシュ（nix と `scripts/fetch-fonts.sh` が同じものを取る）                                                                                                                                                                                                                                                                                                                         |
 | `gallery/`             | crate `lievre-gpui-gallery`（配らない）。見本の窓、測った結果の書き出し（`--report`、[gallery/report.md](gallery/report.md)）、画面の書き出し（`--capture`）                                                                                                                                                                                                                                                                    |
@@ -106,7 +106,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 
 - `--theme system|paper|ink`：既定は `system`（OS の外観に従い、開いたまま切り替わる）。
 - `--scheme <名前か .json のパス>`：配色（アプリの設定の `[lievre] scheme` に当たる）。`LIEVRE_SCHEME` があればそちらが効く。読めない・規則に合わない配色は、標準エラーに1行出して既定の配色で描く（上の「使う」の `core::schemes`）。
-- `--page components|popover|diff|code|unified|split|prose|prose-long|thread`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。`prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示する。`thread` はコメントのスレッドを状態ごとに並べ、返事の欄を付けた見本も表示する。`--capture <dir> --page thread` でこのページだけを書き出せる。
+- `--page components|popover|diff|code|unified|split|prose|prose-long|thread|composer`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。`prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示する。`thread` はコメントのスレッドを状態ごとに並べ、返事の欄を付けた見本も表示する。`composer` はコメントを書く欄を状態ごとに表示する。`--capture <dir> --page composer` でこのページだけを書き出せる。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
 
@@ -168,6 +168,34 @@ let view = cx.new(|cx| {
 `ThreadCard::new(id, data)` に `core::thread::ThreadData` を渡します。範囲の引用は平文で、長い場合は最大 160 字、幅に合わせて最大 3 行で省略します。コメントの本文は `MarkdownText` の組み方で折り返します。`selected(bool)` は枠の強調を切り替え、`on_click` は `ThreadCardEvent::Clicked { id }` を渡します。
 
 `footer` には入力欄などの任意の要素を渡せます。段の高さが要る一覧では `ui::thread_card::thread_height` にカードの外幅と、フッターを渡した場合はその要素の実高を渡します。`ThreadHeightCache` を使うと、同じスレッドと幅の測定を再利用できます。一覧から外れたスレッドは `retain_threads` で控えから外せます。
+
+## コメントを書く欄
+
+起動時に `lievre_gpui::ui::composer::init(cx)` を呼びます。Textarea のキーもここで割り当てます。`ComposerOptions` に入力欄の読み上げ名、プレースホルダ、復元する下書き、送信とキャンセルのラベルを渡せます。Entity はそのまま `ThreadCard::footer` に渡せます。
+
+```rust
+use lievre_gpui::ui::composer::{Composer, ComposerOptions};
+
+let reply = cx.new(|cx| {
+    Composer::new(
+        ComposerOptions {
+            aria_label: "返事の本文".into(),
+            placeholder: "返事を書く".into(),
+            initial_text: "parseDate の試験を足しました。".into(),
+            submit_label: "返信する".into(),
+            ..ComposerOptions::default()
+        },
+        window,
+        cx,
+    )
+});
+```
+
+送信ボタンか ⌘Enter（Linux・Windows は Ctrl+Enter）で `Submit { text }` が出ます。送信中は入力と操作が止まります。成功時は `finish_submit(window, cx)` で本文を空にして閉じます。失敗時は `set_error(message, cx)` で本文の上に理由を出し、`fail_submit(cx)` で本文を保ったまま再編集と再送を許します。
+
+「やめる」と Escape は `request_cancel(window, cx)` と同じ操作です。本文があれば `DiscardRequested` を出し、操作の行を「書き続ける」と「破棄する」に切り替えます。書き足すか、もう一度 Escape を押すと確認が閉じます。空の欄を閉じたときと「破棄する」を押したときに `Cancel` を出します。
+
+確定済みの本文を編集すると、300 ms 入力が止まったときか、通知前の最初の編集から 2 秒たったときに `Changed { text }` を出します。復元時には出しません。呼び出し側でこれを保存し、送信の成功や `Cancel` に合わせて保存済みの下書きを消せます。
 
 ## 下の帯と hover
 
