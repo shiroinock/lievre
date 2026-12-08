@@ -10,7 +10,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Not on main: the Nix store cache is saved in a post step of the job, so a run cancelled by the
+  # next push to main saves nothing. Runs on main queue one after another.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
