@@ -10,9 +10,9 @@
 //!   lievre-gpui-gallery --page split [--measure]
 //!                                              the same diff side by side, in SplitDiff
 //!   lievre-gpui-gallery --page prose|prose-long [--measure]
+//!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --page thread [--measure]
 //!   lievre-gpui-gallery --page composer
-//!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture; --page で絞れる)
 mod gallery;

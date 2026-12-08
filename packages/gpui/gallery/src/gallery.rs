@@ -430,7 +430,7 @@ impl Gallery {
                 3 => {
                     composer.submit(cx);
                     composer.set_error("接続が切れました。もう一度送れます。", cx);
-                    composer.fail_submit(cx);
+                    composer.fail_submit(window, cx);
                 }
                 4 => composer.request_cancel(window, cx),
                 _ => {}

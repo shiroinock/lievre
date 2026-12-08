@@ -3350,12 +3350,12 @@ fn composers(bench: &mut Bench, rows: &mut Vec<Row>) {
             let textarea = composer_field(&initial);
             let (cancel, submit) = composer_buttons(&initial);
 
+            click_composer_button(bench, submit);
+            bench.shoot(draw.clone());
             bench.cx.update(|window, cx| {
                 composer.update(cx, |area, cx| {
-                    area.submit(cx);
                     area.set_error("時間をおいてからもう一度送ってください。", cx);
-                    area.fail_submit(cx);
-                    area.focus_handle(cx).focus(window, cx);
+                    area.fail_submit(window, cx);
                 })
             });
             let failed = bench.shoot(draw.clone());
@@ -3494,27 +3494,57 @@ fn composer_events(bench: &mut Bench) {
             .update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window))
     );
 
-    bench.cx.simulate_keystrokes(submit_key);
-    bench.shoot(draw.clone());
+    bench.cx.simulate_input("を確認");
+    let edited = bench.shoot(draw.clone());
+    click_composer_button(bench, composer_buttons(&edited).1);
+    let sending = bench.shoot(draw.clone());
+    click_composer_button(bench, composer_buttons(&sending).1);
     bench.cx.simulate_keystrokes(submit_key);
     assert_eq!(
         events.borrow_mut().drain(..).collect::<Vec<_>>(),
         [Submit {
-            text: "parseDateの日付".into()
+            text: "parseDateの日付を確認".into()
         },]
     );
-    bench.cx.update(|window, cx| {
-        composer.update(cx, |area, cx| {
-            area.set_error("接続が切れました。", cx);
-            area.fail_submit(cx);
-            assert_eq!(area.text(cx), "parseDateの日付");
-            area.focus_handle(cx).focus(window, cx);
+    advance(bench, Duration::from_millis(300));
+    assert!(
+        events.borrow().is_empty(),
+        "送信後に保留中の変更を通知しない"
+    );
+
+    let fail = |bench: &mut Bench| {
+        bench.cx.update(|window, cx| {
+            composer.update(cx, |area, cx| {
+                area.set_error("接続が切れました。", cx);
+                area.fail_submit(window, cx);
+                assert_eq!(area.text(cx), "parseDateの日付を確認");
+            });
         });
-    });
+        bench.shoot(draw.clone());
+    };
+    fail(bench);
+    let input_focused = |bench: &mut Bench| {
+        bench
+            .cx
+            .update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window))
+    };
+    assert!(input_focused(bench), "送信に失敗すると本文欄に戻る");
+    bench.cx.simulate_keystrokes("tab");
+    assert!(!input_focused(bench), "失敗したあとも Tab が効く");
+    bench.cx.simulate_keystrokes("shift-tab");
+    assert!(input_focused(bench));
+    bench.cx.simulate_keystrokes(submit_key);
     bench.shoot(draw.clone());
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [Submit {
+            text: "parseDateの日付を確認".into()
+        }]
+    );
+    fail(bench);
     bench.cx.simulate_keystrokes("escape");
     bench.shoot(draw.clone());
-    bench.cx.simulate_input("を確認");
+    bench.cx.simulate_input("しました。");
     bench.cx.simulate_keystrokes("escape");
     let confirming = bench.shoot(draw);
     click_composer_button(bench, composer_buttons(&confirming).1);

@@ -142,6 +142,8 @@ impl Composer {
         let text = self.text(cx).to_owned();
         self.state = state;
         self.error = None;
+        self.first_edit = None;
+        self.draft_timer = None;
         self.input
             .update(cx, |input, cx| input.set_disabled(true, cx));
         cx.emit(ComposerEvent::Submit { text });
@@ -161,8 +163,8 @@ impl Composer {
         cx.notify();
     }
 
-    /// 送信に失敗したとき、本文を保ったまま編集と再送を許す。
-    pub fn fail_submit(&mut self, cx: &mut Context<Self>) {
+    /// 送信に失敗したとき、本文を保ち、本文欄にフォーカスを戻す。
+    pub fn fail_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.fail_submit();
         if state == self.state {
             return;
@@ -172,6 +174,7 @@ impl Composer {
             .get_or_insert_with(|| "もう一度送ってください。".into());
         self.input
             .update(cx, |input, cx| input.set_disabled(false, cx));
+        self.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -221,7 +224,10 @@ impl Composer {
     }
 
     fn edited(&mut self, cx: &mut Context<Self>) {
-        if self.state == ComposerState::Closed {
+        if matches!(
+            self.state,
+            ComposerState::Closed | ComposerState::Submitting
+        ) {
             return;
         }
         self.state = self.state.edited();
@@ -312,7 +318,7 @@ impl Render for Composer {
             .flex()
             .flex_col()
             .gap(px(space::S2))
-            // エラーが出ても、書いている行と操作の位置を保つ。
+            // エラーがない間も帯の高さと下の間隔を確保し、本文欄と操作の位置を保つ。
             .child(
                 div()
                     .h(px(banner::HEIGHT))

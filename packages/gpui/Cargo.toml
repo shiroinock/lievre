@@ -32,6 +32,9 @@ unicode-width = "0.2.3"
 # Reads color scheme files at run time (core::schemes). Already in the tree through gpui.
 serde_json = "1.0.154"
 
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+
 [features]
 default = []
 # TypeScript and TSX (their queries build on JavaScript's, so JavaScript comes with them).

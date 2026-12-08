@@ -317,16 +317,25 @@ mod tests {
 
     #[test]
     fn disabled_button_exposes_its_state_and_label() {
-        for disabled in [false, true] {
-            let element = ButtonElement {
-                inner: div().id("send").role(gpui::Role::Button).aria_label("送る"),
-                disabled,
-            };
-            let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
-            element.write_a11y_info(&mut node);
-            assert_eq!(node.role(), gpui::Role::Button);
-            assert_eq!(node.label(), Some("送る"));
-            assert_eq!(node.is_disabled(), disabled);
-        }
+        use crate::core::theme::{Mode, Theme};
+        use crate::tokens::SCHEMES;
+        use crate::ui::LievreTheme;
+
+        let mut app = gpui::TestApp::new();
+        app.update(|cx| cx.set_global(LievreTheme(Theme::new(SCHEMES[0].clone(), Mode::Paper))));
+        app.open_window(|_, _| gpui::Empty).update(|_, window, cx| {
+            for disabled in [false, true] {
+                let mut rendered = Button::new("send", "送る")
+                    .disabled(disabled)
+                    .render(window, cx)
+                    .into_any_element();
+                let element = rendered.downcast_mut::<ButtonElement>().unwrap();
+                let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.role(), gpui::Role::Button);
+                assert_eq!(node.label(), Some("送る"));
+                assert_eq!(node.is_disabled(), disabled);
+            }
+        });
     }
 }

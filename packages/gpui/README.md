@@ -191,7 +191,9 @@ let reply = cx.new(|cx| {
 });
 ```
 
-送信ボタンか ⌘Enter（Linux・Windows は Ctrl+Enter）で `Submit { text }` が出ます。送信中は入力と操作が止まります。成功時は `finish_submit(window, cx)` で本文を空にして閉じます。失敗時は `set_error(message, cx)` で本文の上に理由を出し、`fail_submit(cx)` で本文を保ったまま再編集と再送を許します。
+送信ボタンか ⌘Enter（Linux・Windows は Ctrl+Enter）で `Submit { text }` が出ます。送信を始めると保留中の下書きの通知を取り消し、送信中は入力と操作が止まります。成功時は `finish_submit(window, cx)` で本文を空にして閉じます。失敗時は `set_error(message, cx)` で本文の上に理由を出し、`fail_submit(window, cx)` で本文を保ったまま本文欄にフォーカスを戻します。
+
+エラーがないときも、本文欄の上にエラーの帯の高さ（41 px）と下の間隔（8 px）を確保します。これでエラーが出たり消えたりしても、本文欄と操作の位置が揃います。
 
 「やめる」と Escape は `request_cancel(window, cx)` と同じ操作です。本文があれば `DiscardRequested` を出し、操作の行を「書き続ける」と「破棄する」に切り替えます。書き足すか、もう一度 Escape を押すと確認が閉じます。空の欄を閉じたときと「破棄する」を押したときに `Cancel` を出します。
 
