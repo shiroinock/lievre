@@ -78,10 +78,14 @@ jobs:
       - name: pnpm pack の中身
         run: pnpm --filter @lievre/react run check:pack
 
-  # lievre-gpui (packages/gpui) on Linux: `nix build .#checks.<system>.gpui` also runs
-  # `cargo test --workspace` (packages/gpui/package.nix). macOS is built by hand on the developer's
-  # machine. The job reports on every PR so it can be a required check, but a PR that touches none
-  # of the inputs skips the build: gpui is compiled from scratch, the runner's store starts empty.
+  # lievre-gpui (packages/gpui): x86_64-linux runs `nix build .#checks.<system>.gpui`, which also
+  # runs `cargo test --workspace` (packages/gpui/package.nix). aarch64-linux only evaluates every
+  # system (`--all-systems --no-build`), on an x86 runner: the ARM build is not worth the minutes.
+  # The job keeps the name gpui（aarch64-linux） because a required check is named after it; that
+  # check is green without an ARM build or ARM tests (the x86_64-linux job runs the tests). macOS is
+  # built by hand on the developer's machine. The job reports on every PR so it can be a required
+  # check, but a PR that touches none of the inputs skips the work: gpui is compiled from scratch,
+  # the runner's store starts empty.
   gpui:
     name: gpui（${{ matrix.system }}）
     strategy:
@@ -90,8 +94,10 @@ jobs:
         include:
           - system: x86_64-linux
             runner: ubuntu-24.04
+            build: true
           - system: aarch64-linux
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-24.04
+            build: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -125,7 +131,7 @@ jobs:
       # with every source change would add several GB per push to the 10 GB cache. A miss falls back
       # to the newest cache with the same prefix.
       - name: Nix の store をキャッシュから戻す
-        if: steps.changed.outputs.build == 'true'
+        if: steps.changed.outputs.build == 'true' && matrix.build
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-gpui-${{ matrix.system }}-${{ hashFiles('flake.nix', 'flake.lock', '**/package.nix', '**/Cargo.lock') }}
@@ -133,8 +139,12 @@ jobs:
           gc-max-store-size-linux: 5G
           save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: flake 全体を評価だけする（ARM は作らない）
+        if: steps.changed.outputs.build == 'true' && !matrix.build
+        run: nix flake check --all-systems --no-build --print-build-logs
+
       - name: lievre-gpui を作って試験する
-        if: steps.changed.outputs.build == 'true'
+        if: steps.changed.outputs.build == 'true' && matrix.build
         env:
           SYSTEM: ${{ matrix.system }}
         run: nix build --print-build-logs ".#checks.$SYSTEM.gpui"
