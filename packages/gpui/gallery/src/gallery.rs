@@ -16,6 +16,7 @@ use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size, Tone, Variant};
 use lievre_gpui::ui::checkbox::{Checkbox, GutterCheckbox};
 use lievre_gpui::ui::code_view::{CodeView, CodeViewEvent};
+use lievre_gpui::ui::composer::{Composer, ComposerEvent, ComposerOptions};
 use lievre_gpui::ui::diff::{Block, BlockSide};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::Kbd;
@@ -44,6 +45,7 @@ pub enum Page {
     Prose,
     ProseLong,
     Thread,
+    Composer,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -62,6 +64,7 @@ impl Page {
             Page::Prose => "prose",
             Page::ProseLong => "prose-long",
             Page::Thread => "thread",
+            Page::Composer => "composer",
         }
     }
     pub fn size(&self) -> (f32, f32) {
@@ -71,7 +74,8 @@ impl Page {
             Page::Diff => (1200.0, 840.0),
             Page::Code | Page::Unified | Page::Split => (1200.0, 760.0),
             Page::Prose | Page::ProseLong => (800.0, 680.0),
-            Page::Thread => (1200.0, 780.0),
+            Page::Thread => (1200.0, 860.0),
+            Page::Composer => (1000.0, 920.0),
         }
     }
 }
@@ -273,7 +277,9 @@ pub struct Gallery {
     trusted: bool,
     textareas: Vec<Entity<Textarea>>,
     prose: Option<Entity<ProseView>>,
-    thread_reply: Option<Entity<Textarea>>,
+    thread_reply: Option<Entity<Composer>>,
+    composers: Vec<(&'static str, Entity<Composer>)>,
+    composer_status: SharedString,
     selected_thread: String,
 }
 
@@ -298,6 +304,8 @@ impl Gallery {
             textareas: Vec::new(),
             prose: None,
             thread_reply: None,
+            composers: Vec::new(),
+            composer_status: "コメントの操作を待っています".into(),
             selected_thread: "date-open".into(),
         };
         match page {
@@ -312,13 +320,22 @@ impl Gallery {
             Page::Split => gallery.open_long(Layout::Split, cx),
             Page::Prose | Page::ProseLong => gallery.open_prose(page == Page::ProseLong, cx),
             Page::Thread => {
-                gallery.thread_reply = Some(cx.new(|cx| {
-                    Textarea::new("スレッドへの返事", cx)
-                        .min_lines(2)
-                        .max_lines(4)
-                        .placeholder("返事を書く")
-                }));
+                let reply = cx.new(|cx| {
+                    Composer::new(
+                        ComposerOptions {
+                            aria_label: "スレッドへの返事".into(),
+                            placeholder: "返事を書く".into(),
+                            submit_label: "返信する".into(),
+                            ..ComposerOptions::default()
+                        },
+                        window,
+                        cx,
+                    )
+                });
+                Self::observe_composer(&reply, window, cx);
+                gallery.thread_reply = Some(reply);
             }
+            Page::Composer => gallery.open_composers(window, cx),
         }
         gallery
     }
@@ -357,41 +374,128 @@ impl Gallery {
                 if index == 1
                     && let Some(reply) = &self.thread_reply
                 {
-                    card = card.footer(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::S2))
-                            .child(reply.clone())
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .child(Button::new("send-reply", "送る").size(Size::Sm)),
-                            ),
-                    );
+                    card = card.footer(reply.clone());
                 }
                 div().flex_1().min_w_0().child(card)
             });
+        self.composer_page_frame(
+            div()
+                .id("thread-page")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::S4))
+                        .child(Heading::new("example-app の日付処理").size(HeadingSize::Minor))
+                        .child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap(px(space::S4))
+                                .children(cards),
+                        ),
+                ),
+        )
+    }
+
+    fn open_composers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composers = [
+            ("空の欄", ""),
+            ("書きかけ", "parseDate にうるう年の試験を足しました。"),
+            ("送信中", "日付の範囲を確認しました。"),
+            ("送信エラー", "月の末日も試験に入れました。"),
+            ("破棄の確認", "空の入力を返すときの説明を足します。"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, text))| {
+            let composer = cx.new(|cx| {
+                Composer::new(
+                    ComposerOptions {
+                        aria_label: format!("{name}の本文").into(),
+                        placeholder: "example-app へのコメントを書く".into(),
+                        initial_text: text.into(),
+                        ..ComposerOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            });
+            // 送信中・失敗・確認の見本は、表示のために先に操作しておく。
+            composer.update(cx, |composer, cx| match index {
+                2 => composer.submit(cx),
+                3 => {
+                    composer.submit(cx);
+                    composer.set_error("接続が切れました。もう一度送れます。", cx);
+                    composer.fail_submit(window, cx);
+                }
+                4 => composer.request_cancel(window, cx),
+                _ => {}
+            });
+            Self::observe_composer(&composer, window, cx);
+            (name, composer)
+        })
+        .collect();
+    }
+
+    fn observe_composer(composer: &Entity<Composer>, window: &Window, cx: &mut Context<Self>) {
+        cx.subscribe_in(composer, window, |this, composer, event, window, cx| {
+            this.composer_status = match event {
+                ComposerEvent::Submit { text } => {
+                    composer.update(cx, |composer, cx| composer.finish_submit(window, cx));
+                    format!("送りました　{text}")
+                }
+                ComposerEvent::Cancel => "やめました".to_owned(),
+                ComposerEvent::Changed { text } => format!("下書きの保存　{text}"),
+                ComposerEvent::DiscardRequested => "下書きの破棄を確認しています".to_owned(),
+            }
+            .into();
+            cx.notify();
+        })
+        .detach();
+    }
+
+    fn composer_page_frame(&self, body: impl IntoElement) -> impl IntoElement {
         div()
-            .id("thread-page")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(space::S4))
+            .child(body)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::S4))
-                    .child(Heading::new("example-app の日付処理").size(HeadingSize::Minor))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(space::S4))
-                            .children(cards),
-                    ),
+                StatusBar::new("composer-status")
+                    .start(StatusItem::text(self.composer_status.clone())),
             )
+    }
+
+    fn composer_page(&self, cx: &App) -> impl IntoElement {
+        let rows = self.composers.chunks(2).map(|items| {
+            let mut row = div().flex().items_start().gap(px(space::S4));
+            for (name, composer) in items {
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(panel(name, cx).child(composer.clone())),
+                );
+            }
+            if items.len() == 1 {
+                row = row.child(div().flex_1());
+            }
+            row
+        });
+        self.composer_page_frame(
+            div()
+                .id("composer-page")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(div().flex().flex_col().gap(px(space::S4)).children(rows)),
+        )
     }
 
     fn prose_page(&self, cx: &App) -> impl IntoElement {
@@ -1360,6 +1464,7 @@ impl Render for Gallery {
             Page::Unified | Page::Split => self.long_page(cx.entity(), cx).into_any_element(),
             Page::Prose | Page::ProseLong => self.prose_page(cx).into_any_element(),
             Page::Thread => self.thread_page(cx).into_any_element(),
+            Page::Composer => self.composer_page(cx).into_any_element(),
         };
         div()
             .size_full()

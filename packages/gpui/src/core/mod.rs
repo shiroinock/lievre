@@ -3,6 +3,7 @@
 //! checked in `cargo test` and reused by another renderer.
 pub mod code;
 pub mod color;
+pub mod composer;
 pub mod diff;
 pub(crate) mod diff_blocks;
 pub mod kinsoku;

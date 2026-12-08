@@ -33,6 +33,7 @@ use lievre_gpui::ui::banner::Banner;
 use lievre_gpui::ui::button::{Badge, Button, Size as ButtonSize, Tone, Variant};
 use lievre_gpui::ui::checkbox::{self, Checkbox, GUTTER_TARGET, GutterCheckbox};
 use lievre_gpui::ui::code_view::{self, CodeView};
+use lievre_gpui::ui::composer::{self, Composer, ComposerEvent, ComposerOptions};
 use lievre_gpui::ui::diff::{Block, BlockSide, GUTTER, ROW};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::{self, Kbd};
@@ -3239,6 +3240,11 @@ fn main() -> ExitCode {
         thread_cards(&mut bench, &mut rows);
         return report(&rows);
     }
+    if std::env::args().any(|arg| arg == "--composer") {
+        composers(&mut bench, &mut rows);
+        composer_events(&mut bench);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -3261,6 +3267,8 @@ fn main() -> ExitCode {
     prose_selection_regressions(&mut bench);
     prose_mark_gutter(&mut bench);
     thread_cards(&mut bench, &mut rows);
+    composers(&mut bench, &mut rows);
+    composer_events(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -3272,6 +3280,341 @@ fn main() -> ExitCode {
     headings(&mut bench, &mut rows);
 
     report(&rows)
+}
+
+const COMPOSER_WIDTH: f32 = 420.0;
+
+fn composer_sample(
+    bench: &mut Bench,
+    initial_text: &'static str,
+) -> (
+    Entity<Composer>,
+    impl Fn(&mut Window, &mut App) -> AnyElement + Clone + 'static,
+) {
+    let composer = bench.cx.update(|window, cx| {
+        cx.new(|cx| {
+            Composer::new(
+                ComposerOptions {
+                    initial_text: initial_text.into(),
+                    ..ComposerOptions::default()
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    let draw = {
+        let composer = composer.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(COMPOSER_WIDTH))
+                .child(composer.clone())
+                .into_any_element()
+        }
+    };
+    (composer, draw)
+}
+
+fn composer_field(shot: &Shot) -> Bounds<f32> {
+    shot.quads
+        .iter()
+        .find(|q| q.bounds.size.width == COMPOSER_WIDTH && q.border == 1.0)
+        .expect("本文欄の枠")
+        .bounds
+}
+
+fn composer_buttons(shot: &Shot) -> (Bounds<f32>, Bounds<f32>) {
+    let bottom = composer_field(shot).bottom();
+    let mut buttons = shot
+        .quads
+        .iter()
+        .filter(|q| q.border == 1.0 && q.bounds.origin.y >= bottom)
+        .map(|q| q.bounds)
+        .collect::<Vec<_>>();
+    buttons.sort_by(|a, b| a.origin.x.total_cmp(&b.origin.x));
+    let [left, right] = buttons.as_slice() else {
+        panic!("操作ボタンが 2 つ要る: {buttons:?}");
+    };
+    (*left, *right)
+}
+
+fn composers(bench: &mut Bench, rows: &mut Vec<Row>) {
+    for density in [tokens::COMFORTABLE, tokens::COMPACT] {
+        for mode in [Mode::Paper, Mode::Ink] {
+            let mut theme = Theme::new(SCHEMES[0].clone(), mode);
+            theme.density = density;
+            let error_surface = hsla(theme.palette().danger_soft);
+            bench.cx.update(|_, cx| cx.set_global(LievreTheme(theme)));
+            let (composer, draw) = composer_sample(bench, "parseDate の試験を足しました。");
+            let initial = bench.shoot(draw.clone());
+            let textarea = composer_field(&initial);
+            let (cancel, submit) = composer_buttons(&initial);
+
+            click_composer_button(bench, submit);
+            bench.shoot(draw.clone());
+            bench.cx.update(|window, cx| {
+                composer.update(cx, |area, cx| {
+                    area.set_error("時間をおいてからもう一度送ってください。", cx);
+                    area.fail_submit(window, cx);
+                })
+            });
+            let failed = bench.shoot(draw.clone());
+            let banner = failed
+                .quads
+                .iter()
+                .find(|q| q.color == Some(error_surface))
+                .expect("エラーの帯");
+            bench.cx.update(|window, cx| {
+                composer.update(cx, |area, cx| area.request_cancel(window, cx))
+            });
+            let confirming = bench.shoot(draw);
+            let (keep, discard) = composer_buttons(&confirming);
+
+            let gap = submit.origin.y - textarea.bottom();
+            let mut problems = Vec::new();
+            if composer_field(&failed) != textarea
+                || composer_field(&confirming) != textarea
+                || composer_buttons(&failed) != (cancel, submit)
+                || banner.bounds.bottom() >= textarea.origin.y
+            {
+                problems.push("本文欄の位置が動いたか、帯が本文に重なった".into());
+            }
+            for (left, right) in [(cancel, submit), (keep, discard)] {
+                if left.size.height != density.control_height
+                    || right.size.height != density.control_height
+                    || left.origin.y != right.origin.y
+                    || (right.origin.x - left.right() - tokens::space::S2).abs() > TOL_X
+                    || (right.right() - textarea.right()).abs() > TOL_X
+                {
+                    problems.push("操作の高さ・間隔・右端がそろわない".into());
+                }
+            }
+            if (gap - tokens::space::S2).abs() > TOL_Y || submit.origin.y != discard.origin.y {
+                problems.push("本文と操作の間隔がそろわない".into());
+            }
+            rows.push(Row {
+                name: format!("Composer {} {}px", mode.name(), density.control_height),
+                height: submit.size.height,
+                l: 0.0,
+                r: textarea.right() - submit.right(),
+                t: gap,
+                b: 0.0,
+                problems,
+            });
+        }
+    }
+    bench.set_theme(tokens::COMFORTABLE);
+}
+
+fn composer_events(bench: &mut Bench) {
+    use ComposerEvent::*;
+    use std::time::Duration;
+
+    bench.cx.update(|_, cx| composer::init(cx));
+    let clock = bench.cx.update(|_, cx| cx.background_executor().clone());
+    let advance = |bench: &Bench, duration| {
+        clock.advance_clock(duration);
+        bench.cx.run_until_parked();
+    };
+    let (composer, draw) = composer_sample(bench, " 　");
+    let input = bench.cx.update(|window, cx| {
+        let area = composer.read(cx);
+        let input = area.textarea().clone();
+        area.focus_handle(cx).focus(window, cx);
+        input
+    });
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        let events = events.clone();
+        cx.subscribe(&composer, move |_, event, _| {
+            events.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    let empty = bench.shoot(draw.clone());
+    let submit_key = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    advance(bench, Duration::from_secs(2));
+    click_composer_button(bench, composer_buttons(&empty).1);
+    bench.cx.simulate_keystrokes(submit_key);
+    assert!(
+        events.borrow().is_empty(),
+        "空白と復元された本文からは通知しない"
+    );
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            area.set_text("parseDate", window, cx);
+            area.replace_and_mark_text_in_range(None, "ひづけ", None, window, cx);
+        });
+    });
+    bench.shoot(draw.clone());
+    bench.cx.simulate_keystrokes("enter");
+    bench.cx.simulate_keystrokes(submit_key);
+    bench.cx.update(|window, cx| {
+        input.update(cx, |area, cx| {
+            assert!(area.marked_text_range(window, cx).is_some());
+            area.replace_text_in_range(None, "の日付", window, cx);
+        });
+    });
+    bench.shoot(draw.clone());
+    assert!(events.borrow().is_empty(), "IME の確定では送らない");
+
+    advance(bench, Duration::from_millis(299));
+    assert!(events.borrow().is_empty());
+    advance(bench, Duration::from_millis(1));
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [Changed {
+            text: "parseDateの日付".into()
+        },]
+    );
+
+    bench.cx.simulate_keystrokes("escape");
+    bench.shoot(draw.clone());
+    assert_eq!(events.borrow().as_slice(), [DiscardRequested]);
+    bench.cx.simulate_keystrokes("tab");
+    assert!(
+        !bench
+            .cx
+            .update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window)),
+        "Tab で確認のボタンに移る"
+    );
+    bench.cx.simulate_keystrokes("escape");
+    bench.shoot(draw.clone());
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [DiscardRequested]
+    );
+    assert!(
+        bench
+            .cx
+            .update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window))
+    );
+
+    bench.cx.simulate_input("を確認");
+    for expected in [
+        vec![Changed {
+            text: "parseDateの日付を確認".into(),
+        }],
+        vec![],
+    ] {
+        bench
+            .cx
+            .update(|_, cx| composer.update(cx, |area, cx| area.flush_draft(cx)));
+        assert_eq!(
+            events.borrow_mut().drain(..).collect::<Vec<_>>(),
+            expected,
+            "flush_draft は保留中の下書きを1回だけ通知する"
+        );
+    }
+    let edited = bench.shoot(draw.clone());
+    click_composer_button(bench, composer_buttons(&edited).1);
+    let sending = bench.shoot(draw.clone());
+    click_composer_button(bench, composer_buttons(&sending).1);
+    bench.cx.simulate_keystrokes(submit_key);
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [Submit {
+            text: "parseDateの日付を確認".into()
+        },]
+    );
+    advance(bench, Duration::from_millis(300));
+    assert!(
+        events.borrow().is_empty(),
+        "送信後に保留中の変更を通知しない"
+    );
+
+    let fail = |bench: &mut Bench| {
+        bench.cx.update(|window, cx| {
+            composer.update(cx, |area, cx| {
+                area.set_error("接続が切れました。", cx);
+                area.fail_submit(window, cx);
+                assert_eq!(area.text(cx), "parseDateの日付を確認");
+            });
+        });
+        bench.shoot(draw.clone());
+        assert_eq!(
+            events.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [Changed {
+                text: "parseDateの日付を確認".into()
+            }],
+            "失敗したときに本文で下書きを揃える"
+        );
+    };
+    fail(bench);
+    let input_focused = |bench: &mut Bench| {
+        bench
+            .cx
+            .update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window))
+    };
+    assert!(input_focused(bench), "送信に失敗すると本文欄に戻る");
+    bench.cx.simulate_keystrokes("tab");
+    assert!(!input_focused(bench), "失敗したあとも Tab が効く");
+    bench.cx.simulate_keystrokes("shift-tab");
+    assert!(input_focused(bench));
+    bench.cx.simulate_keystrokes(submit_key);
+    bench.shoot(draw.clone());
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [Submit {
+            text: "parseDateの日付を確認".into()
+        }]
+    );
+    fail(bench);
+    bench.cx.simulate_keystrokes("escape");
+    bench.shoot(draw.clone());
+    bench.cx.simulate_input("しました。");
+    bench.cx.simulate_keystrokes("escape");
+    let confirming = bench.shoot(draw);
+    click_composer_button(bench, composer_buttons(&confirming).1);
+    advance(bench, Duration::from_secs(2));
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [DiscardRequested, DiscardRequested, Cancel]
+    );
+    assert!(
+        bench
+            .cx
+            .update(|_, cx| composer.read(cx).text(cx).is_empty())
+    );
+
+    let (composer, draw) = composer_sample(bench, "parseDate の");
+    bench.cx.update(|window, cx| {
+        composer.read(cx).focus_handle(cx).focus(window, cx);
+        let events = events.clone();
+        cx.subscribe(&composer, move |_, event, _| {
+            events.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    bench.shoot(draw.clone());
+    bench.cx.simulate_input("試験を足しました。");
+    let draft = bench.shoot(draw.clone());
+    click_composer_button(bench, composer_buttons(&draft).1);
+    assert_eq!(
+        events.borrow_mut().drain(..).collect::<Vec<_>>(),
+        [Submit {
+            text: "parseDate の試験を足しました。".into()
+        }]
+    );
+    bench.cx.update(|window, cx| {
+        composer.update(cx, |area, cx| area.finish_submit(window, cx));
+        assert!(composer.read(cx).text(cx).is_empty());
+    });
+    assert!(bench.shoot(draw).quads.is_empty(), "送信を終えた欄は閉じる");
+    advance(bench, Duration::from_secs(2));
+    assert!(events.borrow().is_empty(), "閉じた欄の保存は通知しない");
+}
+
+fn click_composer_button(bench: &mut Bench, button: Bounds<f32>) {
+    let center = button.center();
+    bench.cx.simulate_click(
+        gpui::point(px(center.x), px(center.y)),
+        gpui::Modifiers::default(),
+    );
 }
 
 fn thread_cards(bench: &mut Bench, rows: &mut Vec<Row>) {
