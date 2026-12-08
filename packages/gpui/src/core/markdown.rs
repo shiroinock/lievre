@@ -82,11 +82,11 @@ pub(crate) fn parse(source: &str) -> Vec<Block> {
     blocks
 }
 
-fn run(text: &str, byte: u8) -> usize {
+pub(super) fn run(text: &str, byte: u8) -> usize {
     text.bytes().take_while(|&b| b == byte).count()
 }
 
-fn heading(text: &str) -> Option<&str> {
+pub(super) fn heading(text: &str) -> Option<&str> {
     let count = run(text, b'#');
     (1..=6)
         .contains(&count)
@@ -94,7 +94,7 @@ fn heading(text: &str) -> Option<&str> {
         .flatten()
 }
 
-fn bullet(text: &str) -> Option<&str> {
+pub(super) fn bullet(text: &str) -> Option<&str> {
     if let [b'-' | b'*' | b'+', b' ', ..] = text.as_bytes() {
         Some(&text[2..])
     } else {
@@ -102,7 +102,7 @@ fn bullet(text: &str) -> Option<&str> {
     }
 }
 
-fn ordered(text: &str) -> Option<(&str, &str)> {
+pub(super) fn ordered(text: &str) -> Option<(&str, &str)> {
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 {
         return None;
@@ -114,7 +114,7 @@ fn ordered(text: &str) -> Option<(&str, &str)> {
     Some((&text[..digits + 1], item))
 }
 
-fn quote(text: &str) -> Option<&str> {
+pub(super) fn quote(text: &str) -> Option<&str> {
     if text == ">" {
         Some("")
     } else {
@@ -123,7 +123,7 @@ fn quote(text: &str) -> Option<&str> {
 }
 
 /// 同じ数のバッククォートで囲われたコードを拾う。
-fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
+pub(super) fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
     let mut rest = &text[delimiter..];
     while let Some(start) = rest.find('`') {
         let count = run(&rest[start..], b'`');
@@ -136,16 +136,21 @@ fn code_span(text: &str, delimiter: usize) -> Option<(&str, &str)> {
     None
 }
 
-fn link(text: &str) -> Option<(&str, &str)> {
+pub(super) fn link(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix('[')?;
     let (end, _) = unescaped_chars(text).find(|&(_, c)| matches!(c, '[' | ']'))?;
     let label = &text[..end];
-    let destination = text[end..].strip_prefix("](")?;
+    Some((label, link_tail(&text[end..])?))
+}
+
+/// ラベルを閉じる「](」から、リンク先の後ろに続く本文を得る。
+pub(super) fn link_tail(text: &str) -> Option<&str> {
+    let destination = text.strip_prefix("](")?;
     let mut depth = 0;
     for (i, c) in unescaped_chars(destination) {
         match c {
             '(' => depth += 1,
-            ')' if depth == 0 => return Some((label, &destination[i + 1..])),
+            ')' if depth == 0 => return Some(&destination[i + 1..]),
             ')' => depth -= 1,
             _ => {}
         }
@@ -154,7 +159,7 @@ fn link(text: &str) -> Option<(&str, &str)> {
 }
 
 /// リンクの区切りを探すときは、エスケープされた記号を読み飛ばす。
-fn unescaped_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+pub(super) fn unescaped_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     let mut chars = text.char_indices().peekable();
     std::iter::from_fn(move || {
         while let Some((i, c)) = chars.next() {

@@ -1,6 +1,6 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
@@ -9,8 +9,10 @@
 //!                                              a 9000-line diff in UnifiedDiff (one column, colored)
 //!   lievre-gpui-gallery --page split [--measure]
 //!                                              the same diff side by side, in SplitDiff
+//!   lievre-gpui-gallery --page prose|prose-long [--measure]
+//!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
-//!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture)
+//!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture; --page で絞れる)
 mod gallery;
 mod measure;
 mod report;
@@ -26,7 +28,7 @@ use lievre_gpui::ui::LievreTheme;
 struct Args {
     theme: ThemeSetting,
     scheme: lievre_gpui::tokens::Scheme,
-    page: Page,
+    page: Option<Page>,
     report: bool,
     capture: Option<std::path::PathBuf>,
 }
@@ -35,7 +37,7 @@ fn args() -> Result<Args, String> {
     let mut out = Args {
         theme: ThemeSetting::System,
         scheme: lievre_gpui::tokens::SCHEMES[0].clone(),
-        page: Page::Components,
+        page: None,
         report: false,
         capture: None,
     };
@@ -54,19 +56,21 @@ fn args() -> Result<Args, String> {
                 scheme = Some(value()?);
             }
             "--page" => {
-                out.page = match value()?.as_str() {
+                out.page = Some(match value()?.as_str() {
                     "components" => Page::Components,
                     "popover" => Page::Popover,
                     "diff" => Page::Diff,
                     "code" => Page::Code,
                     "unified" => Page::Unified,
                     "split" => Page::Split,
+                    "prose" => Page::Prose,
+                    "prose-long" => Page::ProseLong,
                     v => {
                         return Err(format!(
-                            "--page {v} は components・popover・diff・code・unified・split のどれか"
+                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long のどれか"
                         ));
                     }
-                }
+                });
             }
             "--report" => out.report = true,
             "--file" => {
@@ -127,6 +131,7 @@ fn main() {
         lievre_gpui::ui::load_fonts(cx);
         lievre_gpui::ui::code_view::init(cx);
         lievre_gpui::ui::textarea::init(cx);
+        lievre_gpui::ui::prose_view::init(cx);
         let mode = args.theme.resolve(is_dark(cx.window_appearance()));
         cx.set_global(LievreTheme(Theme::new(args.scheme, mode)));
         if args.report {
@@ -134,14 +139,14 @@ fn main() {
             cx.quit();
             return;
         }
-        if let Some(dir) = args.capture.clone() {
-            capture::run(dir, cx);
+        if let Some(dir) = args.capture {
+            capture::run(dir, args.page, cx);
             return;
         }
-        let (w, h) = args.page.size();
+        let page = args.page.unwrap_or(Page::Components);
+        let (w, h) = page.size();
         let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
         let setting = args.theme;
-        let page = args.page;
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -170,7 +175,7 @@ mod capture {
 
     /// Draws each page offscreen (at -10000, -10000, never focused) and writes what the window
     /// would show with Window::render_to_image. No screen recording permission is needed.
-    pub fn run(dir: PathBuf, cx: &mut App) {
+    pub fn run(dir: PathBuf, only: Option<Page>, cx: &mut App) {
         std::fs::create_dir_all(&dir).expect("書き出し先を作れない");
         for page in [
             Page::Components,
@@ -179,7 +184,12 @@ mod capture {
             Page::Code,
             Page::Unified,
             Page::Split,
+            Page::Prose,
+            Page::ProseLong,
         ] {
+            if only.is_some_and(|only| page != only) {
+                continue;
+            }
             let (w, h) = page.size();
             let bounds = Bounds {
                 origin: point(px(-10000.0), px(-10000.0)),
@@ -230,7 +240,7 @@ mod capture {
                 .ok();
         }
         // Only macOS lets the gallery flip its own appearance; elsewhere the check is skipped.
-        if cfg!(target_os = "macos") {
+        if only.is_none() && cfg!(target_os = "macos") {
             appearance(dir, cx);
         } else {
             cx.quit();
@@ -329,7 +339,7 @@ mod capture {
 
 #[cfg(not(feature = "capture"))]
 mod capture {
-    pub fn run(_: std::path::PathBuf, cx: &mut gpui::App) {
+    pub fn run(_: std::path::PathBuf, _: Option<super::Page>, cx: &mut gpui::App) {
         eprintln!(
             "--capture は feature capture で作ったときだけ使える（cargo run --features capture）"
         );

@@ -36,6 +36,7 @@ use lievre_gpui::ui::code_view::{self, CodeView};
 use lievre_gpui::ui::diff::{Block, BlockSide, GUTTER, ROW};
 use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileListRow};
 use lievre_gpui::ui::kbd::{self, Kbd};
+use lievre_gpui::ui::prose_view::{self, ProseMark, ProseView, ProseViewEvent};
 use lievre_gpui::ui::segmented::SegmentedControl;
 use lievre_gpui::ui::split::{self, Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::status_bar::{self, KeyHint, StatusBar, StatusItem};
@@ -1247,7 +1248,13 @@ fn diff_block_textarea(bench: &mut Bench) {
         move |_: &mut Window, _: &mut App| {
             div()
                 .child(div().w(px(640.0)).h(px(6.0 * ROW)).child(view.clone()))
-                .child(div().id("after-diff").track_focus(&next).font(sans(weight::REGULAR)).child("次の操作"))
+                .child(
+                    div()
+                        .id("after-diff")
+                        .track_focus(&next)
+                        .font(sans(weight::REGULAR))
+                        .child("次の操作"),
+                )
                 .into_any_element()
         }
     };
@@ -3218,6 +3225,12 @@ fn main() -> ExitCode {
         textarea_editing_regressions(&mut bench);
         return report(&rows);
     }
+    if std::env::args().any(|arg| arg == "--prose") {
+        prose_view(&mut bench, &mut rows);
+        prose_selection_regressions(&mut bench);
+        prose_mark_gutter(&mut bench);
+        return report(&rows);
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -3236,6 +3249,9 @@ fn main() -> ExitCode {
     checkboxes(&mut bench, &mut rows);
     textareas(&mut bench, &mut rows);
     textarea_editing_regressions(&mut bench);
+    prose_view(&mut bench, &mut rows);
+    prose_selection_regressions(&mut bench);
+    prose_mark_gutter(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
@@ -3247,6 +3263,539 @@ fn main() -> ExitCode {
     headings(&mut bench, &mut rows);
 
     report(&rows)
+}
+
+fn prose_view(bench: &mut Bench, rows: &mut Vec<Row>) {
+    let first = "**日付** と `parseDate`。";
+    let source = format!("{first}\n\n次の文。\n\n{}", "確認済み。\n\n".repeat(4096));
+    let start = source.find("日付").unwrap();
+    let end = source.find("parseDate").unwrap() + "parseDate".len();
+    let view = bench.cx.new(|cx| {
+        ProseView::new("prose-test", source.clone().into(), cx)
+            .marks(vec![
+                ProseMark {
+                    id: 12,
+                    range: start..start + "日付".len(),
+                    number: 2,
+                },
+                ProseMark {
+                    id: 11,
+                    range: start..end,
+                    number: 1,
+                },
+            ])
+            .active_mark(Some(12))
+    });
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        prose_view::init(cx);
+        cx.subscribe(&view, {
+            let events = events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(340.0))
+                .h(px(176.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let shot = bench.shoot(draw.clone());
+    let palette = Theme::new(SCHEMES[0].clone(), Mode::Paper);
+    let palette = palette.palette();
+    let box_of = |color| {
+        shot.quads
+            .iter()
+            .find(|quad| quad.color == Some(hsla(color)))
+            .expect("ProseView の地色")
+            .bounds
+    };
+    let frame = box_of(palette.surface);
+    let active = box_of(palette.accent);
+    let inactive = box_of(palette.accent_soft);
+    let text_left = shot
+        .lines
+        .iter()
+        .filter(|line| line.left > active.right())
+        .map(|line| line.left)
+        .min_by(f32::total_cmp)
+        .expect("ProseView の本文");
+    let text_right = shot.lines.iter().map(|line| line.right).fold(0.0, f32::max);
+    let row_height = line::body(text::BASE);
+    let center = frame.top() + tokens::space::S6 + row_height / 2.0;
+    let mut measurement = Row {
+        name: "ProseView 本文・番号の余白と中央".to_owned(),
+        height: row_height,
+        l: active.left() - frame.left(),
+        r: frame.right() - text_right,
+        t: active.center().y - (center - row_height / 2.0),
+        b: center + row_height / 2.0 - active.center().y,
+        problems: Vec::new(),
+    };
+    if measurement.l < tokens::space::S6 - TOL_X || measurement.r < tokens::space::S6 - TOL_X {
+        measurement.problems.push("左右に本文の余白がない".into());
+    }
+    if (inactive.center().y - center).abs() > TOL_Y || (active.center().y - center).abs() > TOL_Y {
+        measurement
+            .problems
+            .push("番号の地が本文の行の中央にない".into());
+    }
+    if text_left <= active.right() || inactive.right() > active.left() {
+        measurement
+            .problems
+            .push("番号が小さい順に並んでいないか、本文に重なっている".into());
+    }
+    rows.push(measurement);
+    assert!(shot.lines.len() < 32, "見える位置の本文だけ描く");
+
+    let button = gpui::MouseButton::Left;
+    let no_modifiers = gpui::Modifiers::default();
+    let at = |x, y| gpui::point(px(x), px(y));
+    let mark = at(active.center().x, active.center().y);
+    bench.cx.simulate_mouse_down(mark, button, no_modifiers);
+    bench.cx.simulate_mouse_up(mark, button, no_modifiers);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::MarkClicked { id: 12 })
+    );
+    let text = at(text_left + 4.0, center);
+    bench.cx.simulate_mouse_down(text, button, no_modifiers);
+    bench.cx.simulate_mouse_up(text, button, no_modifiers);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::MarkClicked { id: 12 })
+    );
+    let assert_selected = |range| {
+        assert_eq!(
+            events.borrow_mut().pop(),
+            Some(ProseViewEvent::Selected { range })
+        );
+    };
+    for (click_count, range) in [(2, start..start + "日付".len()), (3, start..first.len())] {
+        bench.cx.simulate_event(gpui::MouseDownEvent {
+            position: text,
+            button,
+            click_count,
+            ..Default::default()
+        });
+        bench.cx.simulate_mouse_up(text, button, no_modifiers);
+        assert_selected(range);
+    }
+    let drag_end = at(
+        frame.right() - tokens::space::S6,
+        center + row_height + tokens::space::S2,
+    );
+    bench.cx.simulate_mouse_down(text, button, no_modifiers);
+    bench.cx.simulate_mouse_move(drag_end, button, no_modifiers);
+    bench.cx.simulate_mouse_up(drag_end, button, no_modifiers);
+    assert_selected(start..first.len() + "\n\n次の文。".len());
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-a {command}-c"));
+    assert_selected(0..source.len());
+    let copied = bench
+        .cx
+        .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some(source.as_str()));
+    assert!(
+        events.borrow().is_empty(),
+        "同じ操作でイベントを重ねて出さない"
+    );
+
+    // 折り返した行で始まる印は、その行に番号を付ける。
+    bench.cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.set_marks(
+                vec![
+                    ProseMark {
+                        id: 12,
+                        range: start..start + "日付".len(),
+                        number: 2,
+                    },
+                    ProseMark {
+                        id: 13,
+                        range: end - "parseDate".len()..end,
+                        number: 3,
+                    },
+                ],
+                cx,
+            );
+        })
+    });
+    let narrow = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(156.0))
+                .h(px(176.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let wrapped = bench.shoot(narrow.clone());
+    let number_y = |shot: &Shot, color| {
+        shot.quads
+            .iter()
+            .find(|quad| quad.color == Some(hsla(color)))
+            .map(|quad| quad.bounds.center().y)
+    };
+    let first_y = number_y(&wrapped, palette.accent).unwrap();
+    let second_y = number_y(&wrapped, palette.accent_soft).unwrap();
+    assert!(second_y >= first_y + row_height, "折り返した行に番号を置く");
+    assert!(((second_y - first_y) % row_height).abs() <= TOL_Y);
+
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: at(frame.left() + 80.0, center),
+        delta: gpui::ScrollDelta::Pixels(at(0.0, -148.0)),
+        ..Default::default()
+    });
+    let scrolled = bench.shoot(narrow);
+    assert_eq!(number_y(&scrolled, palette.accent), None);
+    let resized = bench.shoot(draw);
+    assert_eq!(
+        number_y(&resized, palette.accent),
+        None,
+        "幅が変わっても先頭には戻らない"
+    );
+    assert_eq!(
+        bench.cx.update(|_, cx| view.read(cx).selected_range()),
+        Some(0..source.len())
+    );
+}
+
+fn prose_selection_regressions(bench: &mut Bench) {
+    let blank = "  \t\r\n  ";
+    let blank_view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-blank", blank.into(), cx));
+    let blank_events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&blank_view, {
+            let events = blank_events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("コピー前".into()));
+    });
+    let blank_shot = bench.shoot(move |_, _| {
+        div()
+            .w(px(240.0))
+            .h(px(72.0))
+            .child(blank_view.clone())
+            .into_any_element()
+    });
+    assert!(blank_shot.lines.is_empty());
+    let blank_point = gpui::point(px(44.0), px(44.0));
+    let button = gpui::MouseButton::Left;
+    let mods = gpui::Modifiers::default();
+    bench.cx.simulate_mouse_down(blank_point, button, mods);
+    bench.cx.simulate_mouse_up(blank_point, button, mods);
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    bench
+        .cx
+        .simulate_keystrokes(&format!("{command}-a {command}-c"));
+    assert_eq!(
+        &*blank_events.borrow(),
+        &[ProseViewEvent::Selected {
+            range: 0..blank.len()
+        }]
+    );
+    assert_eq!(
+        bench
+            .cx
+            .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+            .as_deref(),
+        Some(blank)
+    );
+
+    let source = format!("日付を確認。\n---\n\n{}", "日付を確認。\n\n".repeat(39));
+    let view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-drag", source.clone().into(), cx));
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&view, {
+            let events = events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(240.0))
+                .h(px(138.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let shot = bench.shoot(draw.clone());
+    let frame = shot
+        .quads
+        .iter()
+        .find(|q| q.bounds.size == size(240.0, 138.0))
+        .unwrap()
+        .bounds;
+    let body_x = shot
+        .lines
+        .iter()
+        .map(|line| line.left)
+        .min_by(f32::total_cmp)
+        .unwrap();
+    let at = |x, y| gpui::point(px(frame.left() + x), px(frame.top() + y));
+    assert!(
+        shot.quads.iter().any(|quad| {
+            quad.bounds.size.height == 1.0
+                && (quad.bounds.left() - body_x).abs() <= TOL_X
+                && (frame.right() - quad.bounds.right() - tokens::space::S6).abs() <= TOL_X
+        }),
+        "水平線は本文と同じ左右の余白を取る"
+    );
+    let row = line::body(text::BASE);
+    let body_start = body_x - frame.left() + 4.0;
+    let body = at(body_start, tokens::space::S6 + row / 2.0);
+    let outside = at(100.0, 158.0);
+    let selected = |bench: &mut Bench| bench.cx.update(|_, cx| view.read(cx).selected_range());
+
+    // 部品の外へ出た移動を受け取り、動きが止まってからも選択を伸ばす。
+    bench.cx.simulate_mouse_down(body, button, mods);
+    bench.cx.simulate_mouse_move(outside, button, mods);
+    let initially = selected(bench).expect("部品の外への移動で選択する");
+    for _ in 0..12 {
+        bench
+            .cx
+            .background_executor
+            .advance_clock(std::time::Duration::from_millis(16));
+        bench.shoot(draw.clone());
+    }
+    let extended = selected(bench).unwrap();
+    assert!(
+        extended.end > initially.end,
+        "ポインターが止まってもスクロールする"
+    );
+    // ボタンを離すイベントが消えても、押していない移動でドラッグを確定する。
+    bench.cx.simulate_mouse_move(body, None, mods);
+    let confirmed = selected(bench).unwrap();
+    assert!(
+        confirmed.end >= extended.end,
+        "ボタンを離したあとの位置で範囲を戻さない"
+    );
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::Selected {
+            range: confirmed.clone()
+        })
+    );
+    bench
+        .cx
+        .background_executor
+        .advance_clock(std::time::Duration::from_millis(80));
+    bench.shoot(draw.clone());
+    assert_eq!(selected(bench), Some(confirmed));
+    bench.cx.simulate_mouse_up(outside, button, mods);
+    assert!(
+        events.borrow().is_empty(),
+        "後から離す事象が届いても二重に確定しない"
+    );
+
+    // 選択の解除は一度だけ伝える。
+    for expected in [Some(ProseViewEvent::Cleared), None] {
+        bench.cx.simulate_mouse_down(body, button, mods);
+        bench.cx.simulate_mouse_up(body, button, mods);
+        assert_eq!(events.borrow_mut().pop(), expected);
+        assert_eq!(selected(bench), None);
+    }
+
+    bench.cx.simulate_event(gpui::ScrollEvent {
+        position: body,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(320.0))),
+        ..Default::default()
+    });
+    bench.shoot(draw);
+    let end_of_line = at(200.0, tokens::space::S6 + row / 2.0);
+    let top_padding = at(200.0, tokens::space::S6 / 2.0);
+    bench.cx.simulate_mouse_down(end_of_line, button, mods);
+    bench.cx.simulate_mouse_move(top_padding, button, mods);
+    bench.cx.simulate_mouse_up(top_padding, button, mods);
+    assert_eq!(selected(bench), Some(0.."日付を確認。".len()));
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::Selected {
+            range: 0.."日付を確認。".len()
+        })
+    );
+    let after_line = at(200.0, tokens::space::S6 + row / 2.0);
+    let gap = at(body_start, tokens::space::S6 + row + tokens::space::S1);
+    for (position, expected) in [(after_line, Some(ProseViewEvent::Cleared)), (gap, None)] {
+        bench.cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            button,
+            click_count: 2,
+            ..Default::default()
+        });
+        bench.cx.simulate_mouse_up(position, button, mods);
+        assert_eq!(selected(bench), None);
+        assert_eq!(events.borrow_mut().pop(), expected);
+    }
+
+    let list = bench.cx.new(|cx| {
+        ProseView::new(
+            "prose-ordered",
+            "2028. 年の確認\n1000000. 次の確認\n- 短い印".into(),
+            cx,
+        )
+    });
+    let mut lines = bench
+        .shoot(move |_, _| {
+            div()
+                .w(px(320.0))
+                .h(px(190.0))
+                .child(list.clone())
+                .into_any_element()
+        })
+        .lines;
+    lines.sort_by(|a, b| {
+        a.underline
+            .total_cmp(&b.underline)
+            .then(a.left.total_cmp(&b.left))
+    });
+    assert_eq!(lines.len(), 6);
+    for pair in lines.chunks_exact(2) {
+        let (marker, body) = (&pair[0], &pair[1]);
+        assert!(
+            body.left - marker.right >= tokens::space::S2 - TOL_X,
+            "印と本文の間に隙間を取る"
+        );
+    }
+    assert!((lines[5].left - lines[4].left - tokens::space::S8).abs() <= TOL_X);
+}
+
+fn prose_mark_gutter(bench: &mut Bench) {
+    let source = format!("{}\n\n別の段落。", "日付を確認する。  \n".repeat(10));
+    let marks: Vec<_> = source
+        .match_indices("日付")
+        .enumerate()
+        .map(|(index, (start, text))| {
+            let number = index as u32 + 1;
+            ProseMark {
+                id: u64::from(number),
+                range: start..start + text.len(),
+                number,
+            }
+        })
+        .collect();
+    let view = bench
+        .cx
+        .new(|cx| ProseView::new("prose-marks", source.into(), cx));
+    let draw = {
+        let view = view.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(340.0))
+                .h(px(415.0))
+                .child(view.clone())
+                .into_any_element()
+        }
+    };
+    let palette = Theme::new(SCHEMES[0].clone(), Mode::Paper);
+    let badge = hsla(palette.palette().accent_soft);
+    let unmarked = bench.shoot(draw.clone());
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |view, cx| view.set_marks(marks.clone(), cx)));
+    let spread = bench.shoot(draw.clone());
+    assert_eq!(
+        spread
+            .quads
+            .iter()
+            .filter(|quad| quad.color == Some(badge))
+            .count(),
+        10
+    );
+    let body_positions = |shot: &Shot| {
+        shot.lines
+            .iter()
+            .filter(|line| line.right - line.left > 24.0)
+            .map(|line| line.left)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(body_positions(&unmarked).len(), 11);
+    assert_eq!(
+        body_positions(&unmarked),
+        body_positions(&spread),
+        "別々の行に番号を付けても本文の左端を動かさない"
+    );
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&view, {
+            let events = events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        })
+        .detach();
+        let range = marks[0].range.clone();
+        let marks = marks
+            .into_iter()
+            .rev()
+            .map(|mark| ProseMark {
+                range: range.clone(),
+                ..mark
+            })
+            .collect();
+        view.update(cx, |view, cx| view.set_marks(marks, cx));
+    });
+    let crowded = bench.shoot(draw.clone());
+    let mut badges: Vec<_> = crowded
+        .quads
+        .iter()
+        .filter(|quad| quad.color == Some(badge))
+        .map(|quad| quad.bounds.center())
+        .collect();
+    badges.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert_eq!(badges.len(), 3, "1行の番号を3枠までに収める");
+    assert_eq!(body_positions(&unmarked), body_positions(&crowded));
+    let click = |bench: &mut Bench, at: gpui::Point<f32>| {
+        let at = gpui::point(px(at.x), px(at.y));
+        bench
+            .cx
+            .simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+        bench
+            .cx
+            .simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+    };
+    for (index, at) in badges.iter().copied().enumerate() {
+        click(bench, at);
+        assert_eq!(
+            events.borrow_mut().pop(),
+            Some(ProseViewEvent::MarkClicked {
+                id: index as u64 + 1
+            })
+        );
+    }
+    bench
+        .cx
+        .update(|_, cx| view.update(cx, |view, cx| view.set_active_mark(Some(3), cx)));
+    bench.shoot(draw);
+    click(bench, badges[2]);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(ProseViewEvent::MarkClicked { id: 4 })
+    );
 }
 
 fn textareas(bench: &mut Bench, rows: &mut Vec<Row>) {

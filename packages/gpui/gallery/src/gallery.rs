@@ -21,6 +21,7 @@ use lievre_gpui::ui::file_list::{FileList, FileListGroup, FileListItem, FileList
 use lievre_gpui::ui::kbd::Kbd;
 use lievre_gpui::ui::markdown::MarkdownText;
 use lievre_gpui::ui::popover::Popover;
+use lievre_gpui::ui::prose_view::{ProseView, ProseViewEvent};
 use lievre_gpui::ui::segmented::SegmentedControl;
 use lievre_gpui::ui::split::{Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::status_bar::{KeyHint, StatusBar, StatusItem};
@@ -39,6 +40,8 @@ pub enum Page {
     Code,
     Unified,
     Split,
+    Prose,
+    ProseLong,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -54,6 +57,8 @@ impl Page {
             Page::Code => "code",
             Page::Unified => "unified",
             Page::Split => "split",
+            Page::Prose => "prose",
+            Page::ProseLong => "prose-long",
         }
     }
     pub fn size(&self) -> (f32, f32) {
@@ -62,6 +67,7 @@ impl Page {
             Page::Popover => (640.0, 440.0),
             Page::Diff => (1200.0, 840.0),
             Page::Code | Page::Unified | Page::Split => (1200.0, 760.0),
+            Page::Prose | Page::ProseLong => (800.0, 680.0),
         }
     }
 }
@@ -262,6 +268,7 @@ pub struct Gallery {
     file: usize,
     trusted: bool,
     textareas: Vec<Entity<Textarea>>,
+    prose: Option<Entity<ProseView>>,
 }
 
 impl Gallery {
@@ -283,6 +290,7 @@ impl Gallery {
             file: 0,
             trusted: false,
             textareas: Vec::new(),
+            prose: None,
         };
         match page {
             Page::Components => gallery.open_textareas(window, cx),
@@ -294,8 +302,49 @@ impl Gallery {
             Page::Code => gallery.open_code(cx),
             Page::Unified => gallery.open_long(Layout::Unified, cx),
             Page::Split => gallery.open_long(Layout::Split, cx),
+            Page::Prose | Page::ProseLong => gallery.open_prose(page == Page::ProseLong, cx),
         }
         gallery
+    }
+
+    fn open_prose(&mut self, long: bool, cx: &mut Context<Self>) {
+        let (source, marks) = samples::prose(long);
+        let view = cx.new(|cx| {
+            ProseView::new("prose-sample", source.into(), cx)
+                .marks(marks)
+                .active_mark(Some(2))
+        });
+        cx.subscribe(&view, |_, view, event, cx| {
+            if let ProseViewEvent::MarkClicked { id } = *event {
+                view.update(cx, |view, cx| view.set_active_mark(Some(id), cx));
+            }
+        })
+        .detach();
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        self.prose = Some(view);
+    }
+
+    fn prose_page(&self, cx: &App) -> impl IntoElement {
+        let view = self.prose.as_ref().unwrap();
+        let selection = view.read(cx).selected_range().map_or_else(
+            || "範囲を選択してください".to_owned(),
+            |range| format!("元の UTF-8 バイト範囲 {}..{}", range.start, range.end),
+        );
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .border_1()
+            .border_color(hsla(cx.palette().border))
+            .rounded(px(radius::MD))
+            .child(div().flex_1().min_h_0().child(view.clone()))
+            .child(
+                div()
+                    .flex_none()
+                    .child(StatusBar::new("prose-status").start(StatusItem::text(selection))),
+            )
     }
 
     fn open_textareas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1239,6 +1288,7 @@ impl Render for Gallery {
             }
             Page::Code => self.code_page(cx).into_any_element(),
             Page::Unified | Page::Split => self.long_page(cx.entity(), cx).into_any_element(),
+            Page::Prose | Page::ProseLong => self.prose_page(cx).into_any_element(),
         };
         div()
             .size_full()
