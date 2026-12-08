@@ -12,8 +12,8 @@ permissions: {}
 
 jobs:
   rules:
-    uses: shiroinock/workflows/.github/workflows/static-rules.yml@5f9a788fb489ff12fb3ccf021b6e3d4237c7f61b
+    uses: shiroinock/workflows/.github/workflows/static-rules.yml@8383d2b47ca51e2f6500e01a40d1245bb3f38047
     permissions:
       contents: read
     with:
-      workflows_ref: 5f9a788fb489ff12fb3ccf021b6e3d4237c7f61b
+      workflows_ref: 8383d2b47ca51e2f6500e01a40d1245bb3f38047
