@@ -175,7 +175,19 @@ impl Composer {
         self.input
             .update(cx, |input, cx| input.set_disabled(false, cx));
         self.focus_handle(cx).focus(window, cx);
+        // 送信前に通知できなかった最後の編集と、失敗後の画面を保存済みの下書きに揃える。
+        let text = self.text(cx).to_owned();
+        cx.emit(ComposerEvent::Changed { text });
         cx.notify();
+    }
+
+    /// 保留中の下書きの通知をすぐ出す。Composer を捨てる前に呼ぶ。
+    pub fn flush_draft(&mut self, cx: &mut Context<Self>) {
+        if self.draft_timer.take().is_some() {
+            self.first_edit = None;
+            let text = self.text(cx).to_owned();
+            cx.emit(ComposerEvent::Changed { text });
+        }
     }
 
     /// キャンセルを要求する。本文があれば確認を出す。

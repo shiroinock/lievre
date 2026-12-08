@@ -171,7 +171,7 @@ let view = cx.new(|cx| {
 
 ## コメントを書く欄
 
-起動時に `lievre_gpui::ui::composer::init(cx)` を呼びます。Textarea のキーもここで割り当てます。`ComposerOptions` に入力欄の読み上げ名、プレースホルダ、復元する下書き、送信とキャンセルのラベルを渡せます。Entity はそのまま `ThreadCard::footer` に渡せます。
+起動時に `lievre_gpui::ui::composer::init(cx)` を呼びます。Textarea のキーもここで割り当てます。`ComposerOptions` に入力欄の読み上げ名、プレースホルダ、復元する下書き、送信とキャンセルのラベルを渡せます。Entity はそのまま `ThreadCard::footer` に渡せます。Composer は一度閉じる（送信の完了か破棄）と開き直せません。次に書くときは Entity を作り直してください。下書きの通知は 300 ms・最大 2 秒で間引くので、通知の前に Composer を捨てるときは `flush_draft` を呼びます。送信に失敗したとき（`fail_submit`）は、そのときの本文で `Changed` を出します。
 
 ```rust
 use lievre_gpui::ui::composer::{Composer, ComposerOptions};

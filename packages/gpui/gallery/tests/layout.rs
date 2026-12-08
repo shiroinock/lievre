@@ -3521,6 +3521,13 @@ fn composer_events(bench: &mut Bench) {
             });
         });
         bench.shoot(draw.clone());
+        assert_eq!(
+            events.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [Changed {
+                text: "parseDateの日付を確認".into()
+            }],
+            "失敗したときに本文で下書きを揃える"
+        );
     };
     fail(bench);
     let input_focused = |bench: &mut Bench| {
