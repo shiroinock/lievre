@@ -1,0 +1,58 @@
+# dept: 754
+
+依存ライブラリが最新版からどれだけ遅れているか。最新版までに出たリリースを major / minor / patch に分けて数え、重みを掛けて足したもの([スコアの定義](https://github.com/shiroinock/dept#スコアの定義))。
+
+- 合計 **754** = major 15 × 30 + minor 43 × 3 + patch 175 × 1
+- 26 / 36 パッケージが遅れている、3.1 libyears
+- ロックファイル:`./pnpm-lock.yaml`
+
+| SCORE | PACKAGE | CURRENT | LATEST | MAJ | MIN | PAT | LIBYEAR | KIND |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| 290 | `@types/node` | 22.20.7 | 26.6.12 | 3 | 29 | 113 | 0.0 | dev |
+| 61 | `typescript` | 5.9.3 | 7.0.2 | 2 | 0 | 1 | 0.8 | dev |
+| 40 | `@vitest/browser-playwright` | 4.1.12 | 5.1.2 | 1 | 1 | 7 | 0.1 | dev |
+| 40 | `vitest` | 4.1.12 | 5.1.2 | 1 | 1 | 7 | 0.1 | dev |
+| 36 | `@storybook/addon-a11y` | 10.6.8 | 11.0.4 | 1 | 0 | 6 | 0.1 | dev |
+| 36 | `@storybook/addon-docs` | 10.6.8 | 11.0.4 | 1 | 0 | 6 | 0.1 | dev |
+| 36 | `@storybook/react` | 10.6.8 | 11.0.4 | 1 | 0 | 6 | 0.1 | dev |
+| 36 | `@storybook/react-vite` | 10.6.8 | 11.0.4 | 1 | 0 | 6 | 0.1 | dev |
+| 36 | `storybook` | 10.6.8 | 11.0.4 | 1 | 0 | 6 | 0.1 | dev |
+| 36 | `stylelint` | 17.16.0 | 18.2.0 | 1 | 2 | 0 | 0.2 | dev |
+| 30 | `@testing-library/jest-dom` | 7.0.1 | 8.0.0 | 1 | 0 | 0 | 0.3 | dev |
+| 30 | `string-width` | 8.3.0 | 9.0.0 | 1 | 0 | 0 | 0.1 | prod |
+| 18 | `lucide-react` | 1.83.0 | 1.89.0 | 0 | 6 | 0 | 0.0 | prod |
+| 6 | `oxlint` | 1.95.0 | 1.97.0 | 0 | 2 | 0 | 0.0 | dev |
+| 3 | `downshift` | 9.5.0 | 9.5.3 | 0 | 0 | 3 | 0.1 | prod |
+| 3 | `jsdom` | 31.0.1 | 31.1.0 | 0 | 1 | 0 | 0.1 | dev |
+| 3 | `radix-ui` | 1.8.1 | 1.8.4 | 0 | 0 | 3 | 0.2 | prod |
+| 3 | `typescript-eslint` | 8.74.0 | 8.75.0 | 0 | 1 | 0 | 0.0 | dev |
+| 2 | `@fontsource/ibm-plex-mono` | 5.3.0 | 5.3.2 | 0 | 0 | 2 | 0.4 | dev |
+| 2 | `@testing-library/user-event` | 14.6.13 | 14.6.15 | 0 | 0 | 2 | 0.1 | dev |
+| 2 | `vite` | 8.4.0 | 8.4.2 | 0 | 0 | 2 | 0.0 | dev |
+| 1 | `@biomejs/biome` | 2.6.9 | 2.6.10 | 0 | 0 | 1 | 0.0 | dev |
+| 1 | `@fontsource/ibm-plex-sans-jp` | 5.3.1 | 5.3.2 | 0 | 0 | 1 | 0.2 | dev |
+| 1 | `@vitejs/plugin-react` | 6.3.0 | 6.3.1 | 0 | 0 | 1 | 0.1 | dev |
+| 1 | `playwright` | 1.65.1 | 1.65.2 | 0 | 0 | 1 | 0.0 | dev |
+| 1 | `prettier` | 3.10.1 | 3.10.2 | 0 | 0 | 1 | 0.1 | dev |
+
+<details>
+<summary>最新の依存(10 件)</summary>
+
+| PACKAGE | VERSION | KIND |
+| --- | --- | --- |
+| `@internationalized/date` | 3.12.4 | prod |
+| `@testing-library/react` | 16.3.3 | dev |
+| `@types/react` | 19.3.3 | dev |
+| `@types/react-dom` | 19.3.0 | dev |
+| `axe-core` | 4.14.1 | dev |
+| `cli-boxes` | 4.0.1 | prod |
+| `eslint` | 10.16.0 | dev |
+| `ink` | 8.0.0 | prod |
+| `react` | 19.3.1 | dev |
+| `react-dom` | 19.3.1 | dev |
+
+</details>
+
+---
+
+[dept](https://github.com/shiroinock/dept) で作成
