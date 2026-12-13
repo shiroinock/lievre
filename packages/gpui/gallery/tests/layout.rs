@@ -41,6 +41,7 @@ use lievre_gpui::ui::prose_view::{self, ProseMark, ProseView, ProseViewEvent};
 use lievre_gpui::ui::segmented::SegmentedControl;
 use lievre_gpui::ui::split::{self, Side, SplitDiff, SplitDiffEvent};
 use lievre_gpui::ui::status_bar::{self, KeyHint, StatusBar, StatusItem};
+use lievre_gpui::ui::table::{Cell as TableCell, Column, Row as TableRow, Table, Width};
 use lievre_gpui::ui::tabs::{Tab, Tabs};
 use lievre_gpui::ui::text::{Heading, HeadingSize};
 use lievre_gpui::ui::textarea::{self, Textarea, TextareaEvent};
@@ -3217,6 +3218,165 @@ fn file_list_zero_height(bench: &mut Bench, rows: &mut Vec<Row>) {
     });
 }
 
+fn table(bench: &mut Bench) {
+    let scroll = gpui::ScrollHandle::new();
+    let selected = Rc::new(RefCell::new(Vec::new()));
+    let clicked = Rc::new(RefCell::new(Vec::new()));
+    let draw = {
+        let (scroll, selected, clicked) = (scroll.clone(), selected.clone(), clicked.clone());
+        move |_: &mut Window, _: &mut App| {
+            let selected = selected.clone();
+            let table = Table::new("table")
+                .height(px(140.0))
+                .track_scroll(&scroll)
+                .selectable(true)
+                .on_select(move |key, _, _| selected.borrow_mut().push(key.to_string()))
+                .column(
+                    Column::new("rule")
+                        .label("ルール")
+                        .width(Width::Fixed(100.0))
+                        .sticky(),
+                )
+                .column(
+                    Column::new("example")
+                        .label("例")
+                        .width(Width::Fixed(240.0)),
+                );
+            let table = (0..12).fold(table, |table, index| {
+                let clicked = clicked.clone();
+                table.row(
+                    TableRow::new(index.to_string())
+                        .cell(TableCell::badge("確認", Tone::Success))
+                        .cell(TableCell::text("example-app の設定を開く。"))
+                        .on_click(move |key, _, _| clicked.borrow_mut().push(key.to_string())),
+                )
+            });
+            div().w(px(200.0)).child(table).into_any_element()
+        }
+    };
+    let header_and_badges = |shot: &Shot| {
+        let palette = &SCHEMES[0].paper;
+        let header = shot
+            .quads
+            .iter()
+            .find(|quad| {
+                quad.bounds.size.width == 340.0 && quad.color == Some(hsla(palette.surface))
+            })
+            .expect("見出しの背景");
+        let badges: Vec<_> = shot
+            .quads
+            .iter()
+            .filter(|quad| quad.color == Some(hsla(palette.success_soft)))
+            .map(|quad| quad.bounds)
+            .collect();
+        (header.bounds, badges)
+    };
+    let initial = bench.shoot(draw.clone());
+    let (header, badges) = header_and_badges(&initial);
+    let viewport = scroll.bounds();
+    let comfortable_height = scroll.bounds_for_item(1).unwrap().size.height;
+    let start = badges[0].origin.x;
+    let at = |x, y| viewport.origin + gpui::point(px(x), px(y));
+    let none = gpui::Modifiers::default();
+    let wheel = |x, y| gpui::ScrollEvent {
+        position: at(50.0, 8.0),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(y))),
+        touch_phase: gpui::TouchPhase::Started,
+        ..Default::default()
+    };
+    bench.cx.simulate_event(wheel(0.0, -60.0));
+    let (vertical, _) = header_and_badges(&bench.shoot(draw.clone()));
+    assert_eq!(
+        scroll.offset().y,
+        px(-60.0),
+        "見出しの上で縦にスクロールできる"
+    );
+    assert_eq!(vertical.origin.y, header.origin.y, "見出しが上に残る");
+    bench.cx.simulate_click(at(20.0, 8.0), none);
+    assert!(clicked.borrow().is_empty(), "見出しの裏の行は押せない");
+
+    bench.cx.simulate_event(wheel(-90.0, 0.0));
+    let (both, badges) = header_and_badges(&bench.shoot(draw.clone()));
+    assert_eq!(
+        scroll.offset().x,
+        px(-90.0),
+        "見出しの上で横にスクロールできる"
+    );
+    assert_eq!(
+        both.origin.y, header.origin.y,
+        "見出しは縦横に流しても上に残る"
+    );
+    assert_eq!(
+        both.origin.x,
+        header.origin.x - 90.0,
+        "見出しの2列目以降は横に流れる"
+    );
+    assert!(!badges.is_empty());
+    assert!(
+        badges.iter().all(|badge| badge.origin.x == start),
+        "先頭列の印が左に残る"
+    );
+    let masked = bench.cx.update(|window, _| {
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|quad| quad.background.as_solid() == Some(hsla(SCHEMES[0].paper.success_soft)))
+            .all(|quad| quad.content_mask.bounds.top().0 / SCALE >= header.bottom())
+    });
+    assert!(masked, "固定した先頭列は見出しの上に描かれない");
+
+    scroll.set_offset(gpui::point(px(-90.0), px(0.0)));
+    bench.shoot(draw.clone());
+    bench
+        .cx
+        .simulate_click(at(20.0, header.size.height + 12.0), none);
+    assert_eq!(&*selected.borrow(), &["0"]);
+    assert_eq!(&*clicked.borrow(), &["0"]);
+    bench.cx.simulate_keystrokes("down");
+    let chosen = bench.shoot(draw.clone());
+    assert_eq!(&*selected.borrow(), &["0", "1"]);
+    assert!(
+        chosen
+            .quads
+            .iter()
+            .any(|quad| { quad.color == Some(hsla(SCHEMES[0].paper.selected)) }),
+        "選んだ行に選択色を描く"
+    );
+    bench.cx.simulate_keystrokes("enter");
+    assert_eq!(&*clicked.borrow(), &["0", "1"]);
+    bench.cx.simulate_keystrokes("down");
+    bench.shoot(draw.clone());
+    assert_eq!(&*selected.borrow(), &["0", "1", "2"]);
+    assert!(scroll.offset().y < px(0.0), "上下キーで選んだ行まで流す");
+    assert_eq!(scroll.offset().x, px(-90.0), "横の位置を保つ");
+
+    bench.set_theme(tokens::COMPACT);
+    bench.shoot(draw);
+    assert_eq!(
+        comfortable_height - scroll.bounds_for_item(1).unwrap().size.height,
+        px(8.0),
+        "コンパクトはセルの上下それぞれ4pxを詰める"
+    );
+    bench.set_theme(tokens::COMFORTABLE);
+    let empty = bench.shoot(|_, _| {
+        div()
+            .w(px(250.0))
+            .child(
+                Table::new("empty-table")
+                    .column(Column::new("rule").label("ルール"))
+                    .empty_message("検査結果がありません"),
+            )
+            .into_any_element()
+    });
+    let (_, width) = bench.shape("検査結果がありません", &sans(weight::BOLD), text::MD);
+    assert!(
+        empty
+            .lines
+            .iter()
+            .any(|line| (line.right - line.left - width).abs() < TOL_X)
+    );
+}
+
 fn main() -> ExitCode {
     let mut bench = Bench::new();
     bench.set_theme(tokens::COMFORTABLE);
@@ -3245,6 +3405,10 @@ fn main() -> ExitCode {
         composer_events(&mut bench);
         return report(&rows);
     }
+    if std::env::args().any(|arg| arg == "--table") {
+        table(&mut bench);
+        return ExitCode::SUCCESS;
+    }
     buttons(&mut bench, &mut rows);
     badges(&mut bench, &mut rows);
     banner(&mut bench, &mut rows);
@@ -3269,6 +3433,7 @@ fn main() -> ExitCode {
     thread_cards(&mut bench, &mut rows);
     composers(&mut bench, &mut rows);
     composer_events(&mut bench);
+    table(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);

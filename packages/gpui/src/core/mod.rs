@@ -14,6 +14,7 @@ pub mod prose;
 pub mod rules;
 pub mod schemes;
 pub mod syntax;
+pub mod table;
 pub mod textarea;
 pub mod theme;
 pub mod thread;

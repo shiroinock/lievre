@@ -1,6 +1,6 @@
 //! The lievre-gpui gallery: every component in one window, and the measurements. See ../../README.md.
 //!
-//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long|thread|composer]
+//!   lievre-gpui-gallery [--theme system|paper|ink] [--scheme <name or .json>] [--page components|popover|diff|code|unified|split|prose|prose-long|thread|composer|table]
 //!                                              LIEVRE_SCHEME overrides --scheme, as it does an app's setting
 //!   lievre-gpui-gallery --page code [--file <path>] [--measure]
 //!                                              the whole file in CodeView (default: a 9000-line .ts);
@@ -13,12 +13,14 @@
 //!                                              範囲を選べる Markdown の本文と、数千段落の長い本文
 //!   lievre-gpui-gallery --page thread [--measure]
 //!   lievre-gpui-gallery --page composer
+//!   lievre-gpui-gallery --page table
 //!   lievre-gpui-gallery --report               contrast and line-break report (Markdown) to stdout
 //!   lievre-gpui-gallery --capture <dir>        PNGs of every page × scheme × theme (feature capture; --page で絞れる)
 mod gallery;
 mod measure;
 mod report;
 mod samples;
+mod table_sample;
 
 use gpui::{App, AppContext, Bounds, WindowAppearance, WindowBounds, WindowOptions, px, size};
 
@@ -69,9 +71,10 @@ fn args() -> Result<Args, String> {
                     "prose-long" => Page::ProseLong,
                     "thread" => Page::Thread,
                     "composer" => Page::Composer,
+                    "table" => Page::Table,
                     v => {
                         return Err(format!(
-                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long・thread・composer のどれか"
+                            "--page {v} は components・popover・diff・code・unified・split・prose・prose-long・thread・composer・table のどれか"
                         ));
                     }
                 });
@@ -192,6 +195,7 @@ mod capture {
             Page::ProseLong,
             Page::Thread,
             Page::Composer,
+            Page::Table,
         ] {
             if only.is_some_and(|only| page != only) {
                 continue;

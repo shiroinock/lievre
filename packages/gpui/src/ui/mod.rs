@@ -14,12 +14,15 @@ pub mod prose_view;
 pub mod segmented;
 pub mod split;
 pub mod status_bar;
+pub mod table;
 pub mod tabs;
 pub mod text;
 pub mod textarea;
 pub mod thread_card;
 pub mod tracked;
 pub mod unified;
+
+pub use table::Table;
 
 use std::{borrow::Cow, path::PathBuf, sync::Arc};
 
