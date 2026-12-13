@@ -241,7 +241,7 @@ impl Table {
         self
     }
 
-    /** 選択中のキーが行から消えたときに呼ぶ。呼び出し側で選択を保持する場合はキーを消す。 */
+    /** 表に表示されていた選択行が消えたときに呼ぶ。呼び出し側で選択を保持する場合はキーを消す。 */
     pub fn on_selection_lost(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_selection_lost = Some(Rc::new(handler));
         self
@@ -258,7 +258,8 @@ struct State {
     scroll: ScrollHandle,
     focus: FocusHandle,
     selected: Option<SharedString>,
-    missing_selection: Option<SharedString>,
+    visible_selection: Option<SharedString>,
+    pending_selection: Option<SharedString>,
 }
 
 impl State {
@@ -269,6 +270,15 @@ impl State {
         controlled.as_ref().unwrap_or(&self.selected).as_ref()
     }
 
+    fn requested_selection<'a>(
+        &'a self,
+        controlled: &'a Option<Option<SharedString>>,
+    ) -> Option<&'a SharedString> {
+        self.pending_selection
+            .as_ref()
+            .or_else(|| self.selection(controlled))
+    }
+
     fn select(
         state: &Entity<Self>,
         controlled: &Option<Option<SharedString>>,
@@ -277,14 +287,17 @@ impl State {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if state.read(cx).selection(controlled) == Some(key) {
+        if state.read(cx).requested_selection(controlled) == Some(key) {
             return;
         }
         if controlled.is_none() {
             state.update(cx, |state, cx| {
                 state.selected = Some(key.clone());
+                state.visible_selection = Some(key.clone());
                 cx.notify();
             });
+        } else if handler.is_some() {
+            state.update(cx, |state, _| state.pending_selection = Some(key.clone()));
         }
         if let Some(handler) = handler {
             handler(key, window, cx);
@@ -299,19 +312,32 @@ impl RenderOnce for Table {
                 scroll: ScrollHandle::new(),
                 focus: cx.focus_handle().tab_stop(true),
                 selected: None,
-                missing_selection: None,
+                visible_selection: None,
+                pending_selection: None,
             })
         });
         let lost = state.update(cx, |state, _| {
-            let missing = state
-                .selection(&self.selected)
-                .filter(|key| !self.rows.iter().any(|row| &row.key == *key))
-                .cloned();
-            let lost = missing.is_some() && missing != state.missing_selection;
-            if self.selected.is_some() || missing.is_some() {
+            let contains = |key: &SharedString| {
+                !self.columns.is_empty() && self.rows.iter().any(|row| &row.key == key)
+            };
+            let selected = state.selection(&self.selected);
+            let visible = selected.filter(|key| contains(key)).cloned();
+            let lost = self.selectable
+                && visible.is_none()
+                && state.visible_selection.is_some()
+                && selected == state.visible_selection.as_ref();
+            if self.selected.is_some() || visible.is_none() {
                 state.selected = None;
             }
-            state.missing_selection = missing;
+            state.visible_selection = visible.filter(|_| self.selectable);
+            if self.selected.is_none()
+                || !self.selectable
+                || state.pending_selection.as_ref().is_some_and(|key| {
+                    !contains(key) || self.selected.as_ref().and_then(Option::as_ref) == Some(key)
+                })
+            {
+                state.pending_selection = None;
+            }
             lost
         });
         if lost && let Some(handler) = self.on_selection_lost.clone() {
@@ -561,7 +587,7 @@ impl Table {
             .role(Role::Table)
             .w(viewport.width)
             .h(viewport.height)
-            .pr(sticky_width)
+            .pr(panes.reveal_at_end)
             .flex()
             .flex_col()
             .overflow_scroll()
@@ -588,16 +614,17 @@ impl Table {
                     if event.keystroke.modifiers.modified() || !focus.is_focused(window) {
                         return;
                     }
-                    let current = state
-                        .read(cx)
-                        .selection(&controlled)
-                        .and_then(|key| keys.iter().position(|row| row == key));
+                    let state_now = state.read(cx);
+                    let index_of = |key: &SharedString| keys.iter().position(|row| row == key);
+                    let current = state_now
+                        .requested_selection(&controlled)
+                        .and_then(index_of);
                     let last = keys.len() - 1;
                     let next = match event.keystroke.key.as_str() {
                         "up" => current.map_or(last, |index| index.saturating_sub(1)),
                         "down" => current.map_or(0, |index| (index + 1).min(last)),
                         "enter" => {
-                            if let Some(index) = current
+                            if let Some(index) = state_now.selection(&controlled).and_then(index_of)
                                 && let Some(action) = &actions[index]
                             {
                                 action(&keys[index], window, cx);
@@ -766,12 +793,8 @@ impl Element for Pane {
         let viewport = self.panes.scroll.bounds();
         let zero = px(0.0);
         // 末尾の余白に入ったら右端を表示領域に止め、最終列に重なる固定列だけを左へ送る。
-        let tail = (-scroll.x - self.panes.overflow).clamp(zero, self.panes.sticky_width);
-        let retreat = if self.panes.sticky_width > zero {
-            self.panes.reveal_at_end * (f32::from(tail) / f32::from(self.panes.sticky_width))
-        } else {
-            zero
-        };
+        let tail = (-scroll.x - self.panes.overflow).clamp(zero, self.panes.reveal_at_end);
+        let retreat = tail;
         let mut origin = viewport.origin;
         let (dx, dy) = match self.region {
             Region::Header => (tail, -scroll.y),

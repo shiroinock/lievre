@@ -3366,7 +3366,10 @@ fn table(bench: &mut Bench) {
     let removed = bench.shoot(draw);
     assert_eq!(lost.get(), 1, "表の内部で選んだ行が消えたことを知らせる");
     assert!(
-        !removed.quads.iter().any(|quad| quad.color == Some(hsla(SCHEMES[0].paper.selected)))
+        !removed
+            .quads
+            .iter()
+            .any(|quad| quad.color == Some(hsla(SCHEMES[0].paper.selected)))
     );
     bench.set_theme(tokens::COMFORTABLE);
     let empty = bench.shoot(|_, _| {
@@ -3389,33 +3392,49 @@ fn table(bench: &mut Bench) {
 }
 
 fn table_narrow_end(bench: &mut Bench) {
+    table_scroll_end(bench, None, 140.0, "123456789012345", 80.0);
+    table_scroll_end(bench, Some(200.0), 50.0, "42", 150.0);
+}
+
+fn table_scroll_end(
+    bench: &mut Bench,
+    middle_width: Option<f32>,
+    last_width: f32,
+    digits: &'static str,
+    max_scroll: f32,
+) {
     let scroll = gpui::ScrollHandle::new();
-    let digits = "123456789012345";
     let draw = {
         let scroll = scroll.clone();
         move |_: &mut Window, _: &mut App| {
+            let mut table = Table::new("table-narrow-end")
+                .height(px(120.0))
+                .track_scroll(&scroll)
+                .column(
+                    Column::new("rule")
+                        .label("ルール")
+                        .width(Width::Fixed(100.0))
+                        .sticky(),
+                );
+            let mut row = TableRow::new("example").cell(TableCell::text("名前"));
+            if let Some(width) = middle_width {
+                table = table.column(
+                    Column::new("example")
+                        .label("例")
+                        .width(Width::Fixed(width)),
+                );
+                row = row.cell(TableCell::text("架空の例"));
+            }
             div()
                 .w(px(200.0))
                 .child(
-                    Table::new("table-narrow-end")
-                        .height(px(120.0))
-                        .track_scroll(&scroll)
-                        .column(
-                            Column::new("rule")
-                                .label("ルール")
-                                .width(Width::Fixed(100.0))
-                                .sticky(),
-                        )
+                    table
                         .column(
                             Column::new("id")
                                 .label("例の番号")
-                                .width(Width::Fixed(140.0)),
+                                .width(Width::Fixed(last_width)),
                         )
-                        .row(
-                            TableRow::new("example")
-                                .cell(TableCell::text("名前"))
-                                .cell(TableCell::mono(digits)),
-                        ),
+                        .row(row.cell(TableCell::mono(digits))),
                 )
                 .into_any_element()
         }
@@ -3447,8 +3466,8 @@ fn table_narrow_end(bench: &mut Bench) {
     );
     assert_eq!(
         scroll.max_offset().x,
-        px(140.0),
-        "末尾に固定列ぶんの余白がある"
+        px(max_scroll),
+        "末尾の余白は固定列を退かせるのに必要な幅だけ"
     );
     scroll.set_offset(gpui::point(-scroll.max_offset().x, px(0.0)));
     bench.shoot(draw);
@@ -3514,7 +3533,14 @@ fn table_controlled_and_nested_click(bench: &mut Bench) {
             } else {
                 table
             };
-            div().w(px(200.0)).child(table).into_any_element()
+            div()
+                .w(px(200.0))
+                .child(
+                    table
+                        .row(TableRow::new("third").cell(TableCell::text("設定")))
+                        .row(TableRow::new("fourth").cell(TableCell::text("保存"))),
+                )
+                .into_any_element()
         }
     };
     let initial = bench.shoot(draw.clone());
@@ -3580,6 +3606,20 @@ fn table_controlled_and_nested_click(bench: &mut Bench) {
     assert_eq!(selected_y(&bench.shoot(draw.clone())), first_y);
     *key.borrow_mut() = Some("second".into());
     assert!(selected_y(&bench.shoot(draw.clone())) > first_y);
+    bench.cx.update(|window, cx| {
+        let down = gpui::Keystroke::parse("down").unwrap();
+        window.dispatch_keystroke(down.clone(), cx);
+        window.dispatch_keystroke(down, cx);
+    });
+    assert_eq!(
+        picks
+            .borrow()
+            .iter()
+            .map(|key| key.as_str())
+            .collect::<Vec<_>>(),
+        ["second", "third", "fourth"],
+        "呼び出し側がまだ選択を反映していなくても、下キー2回で2行進む"
+    );
     show_second.set(false);
     let removed = bench.shoot(draw.clone());
     assert!(
@@ -3590,6 +3630,43 @@ fn table_controlled_and_nested_click(bench: &mut Bench) {
     );
     bench.shoot(draw);
     assert_eq!(lost.get(), 1, "選択行が消えたことは一度だけ知らせる");
+}
+
+fn table_selection_visibility(bench: &mut Bench) {
+    let lost = Rc::new(std::cell::Cell::new(0));
+    let draw = |id: &'static str, selectable: bool, column: bool, row: bool| {
+        let lost = lost.clone();
+        move |_: &mut Window, _: &mut App| {
+            let mut table = Table::new(id)
+                .selectable(selectable)
+                .selected(Some("rule".into()))
+                .on_selection_lost({
+                    let lost = lost.clone();
+                    move |_, _| lost.set(lost.get() + 1)
+                });
+            if column {
+                table = table.column(Column::new("rule").label("ルール"));
+            }
+            if row {
+                table = table.row(TableRow::new("rule").cell(TableCell::text("名前")));
+            }
+            div().w(px(200.0)).child(table).into_any_element()
+        }
+    };
+    bench.shoot(draw("table-not-selectable", false, true, false));
+    assert_eq!(lost.get(), 0, "選べない表では通知しない");
+    let draw = |column, row| draw("table-selection-visibility", true, column, row);
+    bench.shoot(draw(true, false));
+    assert_eq!(lost.get(), 0, "読み込み前の鍵を失ったとみなさない");
+    bench.shoot(draw(true, true));
+    bench.shoot(draw(false, true));
+    assert_eq!(
+        lost.get(),
+        1,
+        "列がなくなり選択行を描けなくなったことを通知する"
+    );
+    bench.shoot(draw(false, true));
+    assert_eq!(lost.get(), 1, "次の描画で同じ通知を繰り返さない");
 }
 
 fn main() -> ExitCode {
@@ -3624,6 +3701,7 @@ fn main() -> ExitCode {
         table(&mut bench);
         table_narrow_end(&mut bench);
         table_controlled_and_nested_click(&mut bench);
+        table_selection_visibility(&mut bench);
         return ExitCode::SUCCESS;
     }
     buttons(&mut bench, &mut rows);
@@ -3653,6 +3731,7 @@ fn main() -> ExitCode {
     table(&mut bench);
     table_narrow_end(&mut bench);
     table_controlled_and_nested_click(&mut bench);
+    table_selection_visibility(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);
