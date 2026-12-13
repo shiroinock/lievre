@@ -3222,15 +3222,20 @@ fn table(bench: &mut Bench) {
     let scroll = gpui::ScrollHandle::new();
     let selected = Rc::new(RefCell::new(Vec::new()));
     let clicked = Rc::new(RefCell::new(Vec::new()));
+    let row_count = Rc::new(std::cell::Cell::new(12));
+    let lost = Rc::new(std::cell::Cell::new(0));
     let draw = {
         let (scroll, selected, clicked) = (scroll.clone(), selected.clone(), clicked.clone());
+        let (row_count, lost) = (row_count.clone(), lost.clone());
         move |_: &mut Window, _: &mut App| {
             let selected = selected.clone();
+            let lost = lost.clone();
             let table = Table::new("table")
                 .height(px(140.0))
                 .track_scroll(&scroll)
                 .selectable(true)
                 .on_select(move |key, _, _| selected.borrow_mut().push(key.to_string()))
+                .on_selection_lost(move |_, _| lost.set(lost.get() + 1))
                 .column(
                     Column::new("rule")
                         .label("ルール")
@@ -3242,7 +3247,7 @@ fn table(bench: &mut Bench) {
                         .label("例")
                         .width(Width::Fixed(240.0)),
                 );
-            let table = (0..12).fold(table, |table, index| {
+            let table = (0..row_count.get()).fold(table, |table, index| {
                 let clicked = clicked.clone();
                 table.row(
                     TableRow::new(index.to_string())
@@ -3351,11 +3356,17 @@ fn table(bench: &mut Bench) {
     assert_eq!(scroll.offset().x, px(-90.0), "横の位置を保つ");
 
     bench.set_theme(tokens::COMPACT);
-    bench.shoot(draw);
+    bench.shoot(draw.clone());
     assert_eq!(
         comfortable_height - scroll.bounds_for_item(1).unwrap().size.height,
         px(8.0),
         "コンパクトはセルの上下それぞれ4pxを詰める"
+    );
+    row_count.set(2);
+    let removed = bench.shoot(draw);
+    assert_eq!(lost.get(), 1, "表の内部で選んだ行が消えたことを知らせる");
+    assert!(
+        !removed.quads.iter().any(|quad| quad.color == Some(hsla(SCHEMES[0].paper.selected)))
     );
     bench.set_theme(tokens::COMFORTABLE);
     let empty = bench.shoot(|_, _| {
@@ -3375,6 +3386,210 @@ fn table(bench: &mut Bench) {
             .iter()
             .any(|line| (line.right - line.left - width).abs() < TOL_X)
     );
+}
+
+fn table_narrow_end(bench: &mut Bench) {
+    let scroll = gpui::ScrollHandle::new();
+    let digits = "123456789012345";
+    let draw = {
+        let scroll = scroll.clone();
+        move |_: &mut Window, _: &mut App| {
+            div()
+                .w(px(200.0))
+                .child(
+                    Table::new("table-narrow-end")
+                        .height(px(120.0))
+                        .track_scroll(&scroll)
+                        .column(
+                            Column::new("rule")
+                                .label("ルール")
+                                .width(Width::Fixed(100.0))
+                                .sticky(),
+                        )
+                        .column(
+                            Column::new("id")
+                                .label("例の番号")
+                                .width(Width::Fixed(140.0)),
+                        )
+                        .row(
+                            TableRow::new("example")
+                                .cell(TableCell::text("名前"))
+                                .cell(TableCell::mono(digits)),
+                        ),
+                )
+                .into_any_element()
+        }
+    };
+    bench.shoot(draw.clone());
+    let visible_digits = |bench: &mut Bench, width: f32| {
+        bench.cx.update(|window, _| {
+            window.painted_underlines().into_iter().any(|line| {
+                (line.bounds.size.width.0 / SCALE - width).abs() < TOL_X
+                    && line.content_mask.bounds.left() <= line.bounds.left()
+                    && line.content_mask.bounds.right() >= line.bounds.right()
+            })
+        })
+    };
+    let (_, width) = bench.shape(digits, &mono(weight::REGULAR), text::MD);
+    assert!(
+        !visible_digits(bench, width),
+        "スクロール前は右端の数字が隠れる"
+    );
+    assert!(
+        bench.cx.update(|window, _| {
+            window.painted_quads().iter().any(|quad| {
+                quad.bounds.size.width.0 == SCALE
+                    && quad.bounds.right().0 / SCALE == f32::from(scroll.bounds().left()) + 100.0
+                    && quad.background.as_solid() == Some(hsla(SCHEMES[0].paper.border))
+            })
+        }),
+        "固定した先頭列の右に罫線がある"
+    );
+    assert_eq!(
+        scroll.max_offset().x,
+        px(140.0),
+        "末尾に固定列ぶんの余白がある"
+    );
+    scroll.set_offset(gpui::point(-scroll.max_offset().x, px(0.0)));
+    bench.shoot(draw);
+    assert!(visible_digits(bench, width), "右端では最終列の全桁が見える");
+}
+
+fn table_controlled_and_nested_click(bench: &mut Bench) {
+    let scroll = gpui::ScrollHandle::new();
+    let key = Rc::new(RefCell::new(Some(SharedString::from("first"))));
+    let show_second = Rc::new(std::cell::Cell::new(true));
+    let button_clicks = Rc::new(std::cell::Cell::new(0));
+    let row_clicks = Rc::new(std::cell::Cell::new(0));
+    let lost = Rc::new(std::cell::Cell::new(0));
+    let picks = Rc::new(RefCell::new(Vec::new()));
+    let draw = {
+        let scroll = scroll.clone();
+        let key = key.clone();
+        let show_second = show_second.clone();
+        let button_clicks = button_clicks.clone();
+        let row_clicks = row_clicks.clone();
+        let lost = lost.clone();
+        let picks = picks.clone();
+        move |_: &mut Window, _: &mut App| {
+            let table = Table::new("table-controlled")
+                .height(px(180.0))
+                .track_scroll(&scroll)
+                .selectable(true)
+                .selected(key.borrow().clone())
+                .on_select({
+                    let picks = picks.clone();
+                    move |key, _, _| picks.borrow_mut().push(key.clone())
+                })
+                .on_selection_lost({
+                    let lost = lost.clone();
+                    move |_, _| lost.set(lost.get() + 1)
+                })
+                .column(
+                    Column::new("rule")
+                        .label("ルール")
+                        .width(Width::Fixed(80.0)),
+                )
+                .column(
+                    Column::new("operation")
+                        .label("操作")
+                        .width(Width::Fixed(84.0)),
+                )
+                .row(TableRow::new("first").cell(TableCell::text("名前")));
+            let table = if show_second.get() {
+                table.row(
+                    TableRow::new("second")
+                        .cell(TableCell::text("値"))
+                        .cell(TableCell::element(
+                            Button::new("open-example", "開く").on_click({
+                                let button_clicks = button_clicks.clone();
+                                move |_, _, _| button_clicks.set(button_clicks.get() + 1)
+                            }),
+                        ))
+                        .on_click({
+                            let row_clicks = row_clicks.clone();
+                            move |_, _, _| row_clicks.set(row_clicks.get() + 1)
+                        }),
+                )
+            } else {
+                table
+            };
+            div().w(px(200.0)).child(table).into_any_element()
+        }
+    };
+    let initial = bench.shoot(draw.clone());
+    let palette = &SCHEMES[0].paper;
+    let selected_y = |shot: &Shot| {
+        let quad = shot
+            .quads
+            .iter()
+            .find(|quad| quad.color == Some(hsla(palette.selected)))
+            .expect("選択色");
+        assert_eq!(quad.bounds.size.width, 200.0, "選択の面が右端まで届く");
+        quad.bounds.origin.y
+    };
+    let first_y = selected_y(&initial);
+    assert!(
+        bench.cx.update(|window, _| {
+            window.painted_quads().iter().any(|quad| {
+                quad.content_mask.bounds.size.height.0 == SCALE
+                    && quad.content_mask.bounds.size.width.0 == 200.0 * SCALE
+                    && quad.background.as_solid() == Some(hsla(palette.border_strong))
+            })
+        }),
+        "見出しの罫線が右端まで届く"
+    );
+    assert!(
+        bench.cx.update(|window, _| {
+            window.painted_quads().iter().any(|quad| {
+                quad.content_mask.bounds.size.height.0 == SCALE
+                    && quad.content_mask.bounds.size.width.0 == 200.0 * SCALE
+                    && quad.background.as_solid() == Some(hsla(palette.border))
+            })
+        }),
+        "行の罫線が右端まで届く"
+    );
+    let viewport = scroll.bounds();
+    let second = scroll.bounds_for_item(2).unwrap();
+    let y = second.center().y - scroll.bounds_for_item(0).unwrap().top();
+    let at = |x| viewport.origin + gpui::point(px(x), y);
+    let none = gpui::Modifiers::default();
+    bench.cx.simulate_click(at(111.0), none);
+    bench.cx.simulate_keystrokes("down");
+    assert_eq!(button_clicks.get(), 1);
+    assert_eq!(row_clicks.get(), 0);
+    assert!(
+        picks.borrow().is_empty(),
+        "セルのボタン操作で行の選択やフォーカスは変わらない"
+    );
+
+    bench.cx.simulate_mouse_move(at(185.0), None, none);
+    let hovering = bench.shoot(draw.clone());
+    let mut hover_color = hsla(palette.surface_sunken);
+    hover_color.a *= 0.6;
+    assert!(
+        hovering
+            .quads
+            .iter()
+            .any(|quad| { quad.bounds.size.width == 200.0 && quad.color == Some(hover_color) }),
+        "列の外側を指しても行の hover が右端に届く"
+    );
+    bench.cx.simulate_click(at(185.0), none);
+    assert_eq!(row_clicks.get(), 1);
+    assert_eq!(&*picks.borrow(), &[SharedString::from("second")]);
+    assert_eq!(selected_y(&bench.shoot(draw.clone())), first_y);
+    *key.borrow_mut() = Some("second".into());
+    assert!(selected_y(&bench.shoot(draw.clone())) > first_y);
+    show_second.set(false);
+    let removed = bench.shoot(draw.clone());
+    assert!(
+        !removed
+            .quads
+            .iter()
+            .any(|quad| quad.color == Some(hsla(palette.selected)))
+    );
+    bench.shoot(draw);
+    assert_eq!(lost.get(), 1, "選択行が消えたことは一度だけ知らせる");
 }
 
 fn main() -> ExitCode {
@@ -3407,6 +3622,8 @@ fn main() -> ExitCode {
     }
     if std::env::args().any(|arg| arg == "--table") {
         table(&mut bench);
+        table_narrow_end(&mut bench);
+        table_controlled_and_nested_click(&mut bench);
         return ExitCode::SUCCESS;
     }
     buttons(&mut bench, &mut rows);
@@ -3434,6 +3651,8 @@ fn main() -> ExitCode {
     composers(&mut bench, &mut rows);
     composer_events(&mut bench);
     table(&mut bench);
+    table_narrow_end(&mut bench);
+    table_controlled_and_nested_click(&mut bench);
     gutter_checkboxes(&mut bench, &mut rows);
     kbds(&mut bench, &mut rows);
     code_view(&mut bench, &mut rows);

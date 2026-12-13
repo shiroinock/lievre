@@ -20,6 +20,24 @@ pub fn page() -> impl IntoElement {
         .column(Column::new("rule").label("ルール"))
         .column(Column::new("result").label("判定"))
         .empty_message("表示できる検査結果がありません");
+    let narrow = Table::new("narrow")
+        .height(px(120.0))
+        .column(
+            Column::new("rule")
+                .label("ルール")
+                .width(Width::Fixed(100.0))
+                .sticky(),
+        )
+        .column(
+            Column::new("id")
+                .label("例の番号")
+                .width(Width::Fixed(140.0)),
+        )
+        .row(
+            Row::new("example")
+                .cell(Cell::text("名前"))
+                .cell(Cell::mono("123456789012345")),
+        );
     div()
         .min_h_0()
         .flex()
@@ -29,8 +47,31 @@ pub fn page() -> impl IntoElement {
         .child(wide)
         .child(heading("コンパクト"))
         .child(compact)
-        .child(heading("結果が空のとき"))
-        .child(empty)
+        .child(
+            div()
+                .flex()
+                .gap(px(space::S6))
+                .child(
+                    div()
+                        .w(px(200.0))
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::S3))
+                        .child(heading("狭い表"))
+                        .child(narrow),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::S3))
+                        .child(heading("結果が空のとき"))
+                        .child(empty),
+                ),
+        )
 }
 
 fn heading(label: &'static str) -> Heading {

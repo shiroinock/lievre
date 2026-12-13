@@ -3,11 +3,11 @@
 /// 列幅の決め方。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Width {
-    /// 指定した幅を保つ。余白と罫線を含む幅。
+    /** 指定した幅を保つ。余白と罫線を含む幅。 */
     Fixed(f32),
-    /// 最小幅を保ち、余った幅を重みに応じて受け取る。
+    /** 最小幅を保ち、余った幅を重みに応じて受け取る。 */
     Flex(f32),
-    /// 最小幅を保ち、余った幅を重み1で受け取る。
+    /** 最小幅を保ち、余った幅を重み1で受け取る。 */
     #[default]
     Auto,
 }
@@ -15,9 +15,12 @@ pub enum Width {
 /// 見出しとセルの横方向の位置。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
+    /** 左に揃える。 */
     #[default]
     Left,
+    /** 中央に揃える。 */
     Center,
+    /** 右に揃える。 */
     Right,
 }
 
@@ -87,10 +90,11 @@ pub fn layout(columns: &[Sizing], viewport_width: f32) -> Layout {
         })
         .collect();
     let total_width = widths.iter().sum::<f32>();
+    let overflow = total_width - viewport_width as f32;
     Layout {
         widths,
         total_width,
-        overflow: (total_width - viewport_width as f32).max(0.0),
+        overflow: if overflow > 0.5 { overflow } else { 0.0 },
     }
 }
 
@@ -127,6 +131,12 @@ mod tests {
         assert_eq!(result.widths, [80.0, 60.0, 40.0]);
         assert_eq!(result.total_width, 180.0);
         assert_eq!(result.overflow, 80.0);
+    }
+
+    #[test]
+    fn half_a_pixel_does_not_start_horizontal_scrolling() {
+        assert_eq!(layout(&COLUMNS, 179.5).overflow, 0.0);
+        assert_eq!(layout(&COLUMNS, 179.25).overflow, 0.75);
     }
 
     #[test]

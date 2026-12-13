@@ -20,6 +20,7 @@ pub use crate::core::table::{Align, Width};
 const MIN_COLUMN_WIDTH: f32 = 96.0;
 
 type RowHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
+type SelectionLostHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// 表の列。キーは表の中で一意にする。
 pub struct Column {
@@ -77,17 +78,27 @@ impl Column {
 }
 
 /// 表のセルに表示する内容。
-pub struct Cell(AnyElement);
+pub struct Cell {
+    content: AnyElement,
+    isolates_mouse: bool,
+}
 
 impl Cell {
+    fn passive(content: impl IntoElement) -> Self {
+        Self {
+            content: content.into_any_element(),
+            isolates_mouse: false,
+        }
+    }
+
     /** 折り返す文字。改行も表示する。 */
     pub fn text(value: impl Into<SharedString>) -> Self {
-        Self::element(value.into())
+        Self::passive(value.into())
     }
 
     /** 数値、識別子、コードなど、等幅で揃える文字。 */
     pub fn mono(value: impl Into<SharedString>) -> Self {
-        Self::element(div().font(mono(weight::REGULAR)).child(value.into()))
+        Self::passive(div().font(mono(weight::REGULAR)).child(value.into()))
     }
 
     /** 数値を等幅で表示する。書式は呼び出し側で指定できる。 */
@@ -97,17 +108,20 @@ impl Cell {
 
     /** 小さな状態の印を表示する。 */
     pub fn badge(label: impl Into<SharedString>, tone: Tone) -> Self {
-        Self::element(Badge::new(label).tone(tone))
+        Self::passive(Badge::new(label).tone(tone))
     }
 
-    /** 任意の GPUI の要素を置く。 */
+    /** 任意の GPUI の要素を置く。要素の中をクリックしても行は選択・起動されない。 */
     pub fn element(element: impl IntoElement) -> Self {
-        Self(element.into_any_element())
+        Self {
+            content: element.into_any_element(),
+            isolates_mouse: true,
+        }
     }
 
     /** 値がないセルに「—」を表示する。 */
     pub fn empty() -> Self {
-        Self::element("—")
+        Self::passive("—")
     }
 }
 
@@ -153,7 +167,9 @@ pub struct Table {
     density: Option<Density>,
     empty_message: SharedString,
     selectable: bool,
+    selected: Option<Option<SharedString>>,
     on_select: Option<RowHandler>,
+    on_selection_lost: Option<SelectionLostHandler>,
     scroll: Option<ScrollHandle>,
 }
 
@@ -167,7 +183,9 @@ impl Table {
             density: None,
             empty_message: "表示する行がありません".into(),
             selectable: false,
+            selected: None,
             on_select: None,
+            on_selection_lost: None,
             scroll: None,
         }
     }
@@ -184,7 +202,7 @@ impl Table {
         self
     }
 
-    /** スクロール領域の高さ。既定は320px、空の表は120px。 */
+    /** スクロール領域の固定の高さ。省略すると、行と列がある表は320px、空の表は120px。 */
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
         self
@@ -208,12 +226,24 @@ impl Table {
         self
     }
 
+    /** 選択中の行を呼び出し側で指定する。None は選択なし。省略すると表が選択を保持する。 */
+    pub fn selected(mut self, key: Option<SharedString>) -> Self {
+        self.selected = Some(key);
+        self
+    }
+
     /** 選択が変わった行のキーを受け取る。選択は selectable で有効にする。 */
     pub fn on_select(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /** 選択中のキーが行から消えたときに呼ぶ。呼び出し側で選択を保持する場合はキーを消す。 */
+    pub fn on_selection_lost(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_selection_lost = Some(Rc::new(handler));
         self
     }
 
@@ -228,25 +258,35 @@ struct State {
     scroll: ScrollHandle,
     focus: FocusHandle,
     selected: Option<SharedString>,
+    missing_selection: Option<SharedString>,
 }
 
 impl State {
+    fn selection<'a>(
+        &'a self,
+        controlled: &'a Option<Option<SharedString>>,
+    ) -> Option<&'a SharedString> {
+        controlled.as_ref().unwrap_or(&self.selected).as_ref()
+    }
+
     fn select(
         state: &Entity<Self>,
+        controlled: &Option<Option<SharedString>>,
         key: &SharedString,
         handler: Option<&RowHandler>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let changed = state.update(cx, |state, cx| {
-            if state.selected.as_ref() == Some(key) {
-                return false;
-            }
-            state.selected = Some(key.clone());
-            cx.notify();
-            true
-        });
-        if changed && let Some(handler) = handler {
+        if state.read(cx).selection(controlled) == Some(key) {
+            return;
+        }
+        if controlled.is_none() {
+            state.update(cx, |state, cx| {
+                state.selected = Some(key.clone());
+                cx.notify();
+            });
+        }
+        if let Some(handler) = handler {
             handler(key, window, cx);
         }
     }
@@ -259,19 +299,25 @@ impl RenderOnce for Table {
                 scroll: ScrollHandle::new(),
                 focus: cx.focus_handle().tab_stop(true),
                 selected: None,
+                missing_selection: None,
             })
         });
-        // データの入れ替えで選択行が消えたら、残った行の選択を待つ。
-        state.update(cx, |state, _| {
-            if self.columns.is_empty()
-                || state
-                    .selected
-                    .as_ref()
-                    .is_some_and(|key| !self.rows.iter().any(|row| &row.key == key))
-            {
+        let lost = state.update(cx, |state, _| {
+            let missing = state
+                .selection(&self.selected)
+                .filter(|key| !self.rows.iter().any(|row| &row.key == *key))
+                .cloned();
+            let lost = missing.is_some() && missing != state.missing_selection;
+            if self.selected.is_some() || missing.is_some() {
                 state.selected = None;
             }
+            state.missing_selection = missing;
+            lost
         });
+        if lost && let Some(handler) = self.on_selection_lost.clone() {
+            // 描画中の呼び出し元が状態を更新できるよう、描画の後に通知する。
+            window.defer(cx, move |window, cx| handler(window, cx));
+        }
         let height = self.height.unwrap_or_else(|| {
             px(if self.rows.is_empty() || self.columns.is_empty() {
                 120.0
@@ -381,14 +427,27 @@ impl Table {
         let sticky_width = columns.widths.first().copied().filter(|width| {
             self.columns[0].sticky && columns.overflow > 0.0 && px(*width) < viewport.width
         });
+        let sticky_width = px(sticky_width.unwrap_or_default());
+        let scrollable = columns.overflow > 0.0;
+        // 端数で横にスクロールしない場合も、罫線と行の背景は表示領域の右端まで描く。
+        let row_width = if scrollable {
+            px(columns.total_width)
+        } else {
+            viewport.width
+        };
+        let last_width = px(columns.widths.last().copied().unwrap_or_default());
         let panes = Panes {
             scroll: scroll.clone(),
             header_height,
-            sticky_width: px(sticky_width.unwrap_or_default()),
+            sticky_width,
+            overflow: px(columns.overflow),
+            reveal_at_end: (sticky_width + last_width.min(viewport.width) - viewport.width)
+                .max(px(0.0)),
+            border: hsla(palette.border),
         };
         let empty = self.rows.is_empty() || !has_header;
         let selectable = self.selectable && !empty;
-        let selected = state.read(cx).selected.as_ref();
+        let selected = state.read(cx).selection(&self.selected);
         let focus = state.read(cx).focus.clone();
         let keys: Vec<_> = self.rows.iter().map(|row| row.key.clone()).collect();
         let actions: Vec<_> = self.rows.iter().map(|row| row.on_click.clone()).collect();
@@ -398,7 +457,7 @@ impl Table {
                 .role(Role::Row)
                 .flex()
                 .flex_none()
-                .w(px(columns.total_width))
+                .w(row_width)
                 .h(header_height)
                 .border_b_1()
                 .border_color(hsla(palette.border_strong))
@@ -428,6 +487,7 @@ impl Table {
                 let state = state.clone();
                 let focus = focus.clone();
                 let on_select = self.on_select.clone();
+                let controlled = self.selected.clone();
                 let key = row.key.clone();
                 let clickable = selectable || row.on_click.is_some();
                 let mut cells = row.cells.into_iter();
@@ -436,7 +496,7 @@ impl Table {
                     .role(Role::Row)
                     .flex()
                     .flex_none()
-                    .w(px(columns.total_width))
+                    .w(row_width)
                     .when(index + 1 < keys.len(), |el| {
                         el.border_b_1().border_color(hsla(palette.border))
                     })
@@ -456,7 +516,14 @@ impl Table {
                         el.cursor_pointer().on_click(move |_, window, cx| {
                             if selectable {
                                 focus.focus(window, cx);
-                                State::select(&state, &key, on_select.as_ref(), window, cx);
+                                State::select(
+                                    &state,
+                                    &controlled,
+                                    &key,
+                                    on_select.as_ref(),
+                                    window,
+                                    cx,
+                                );
                             }
                             if let Some(action) = &row.on_click {
                                 action(&key, window, cx);
@@ -465,9 +532,13 @@ impl Table {
                     })
                     .children(self.columns.iter().zip(&columns.widths).enumerate().map(
                         |(index, (column, &width))| {
+                            let cell = cells.next().unwrap_or_else(Cell::empty);
                             let cell = cell_box(column, width, pad_x)
                                 .role(Role::Cell)
                                 .py(px(py))
+                                .when(cell.isolates_mouse, |el| {
+                                    el.on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                                })
                                 .when(index == 0 && is_selected, |el| {
                                     el.relative().child(
                                         div()
@@ -479,12 +550,7 @@ impl Table {
                                             .bg(hsla(palette.accent)),
                                     )
                                 })
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .max_w_full()
-                                        .child(cells.next().unwrap_or_else(Cell::empty).0),
-                                );
+                                .child(div().min_w_0().max_w_full().child(cell.content));
                             panes.column(cell, index)
                         },
                     ));
@@ -495,6 +561,7 @@ impl Table {
             .role(Role::Table)
             .w(viewport.width)
             .h(viewport.height)
+            .pr(sticky_width)
             .flex()
             .flex_col()
             .overflow_scroll()
@@ -513,6 +580,7 @@ impl Table {
         }
         if selectable {
             let state = state.clone();
+            let controlled = self.selected;
             content = content
                 .track_focus(&focus)
                 .aria_keyshortcuts("ArrowUp ArrowDown")
@@ -522,8 +590,7 @@ impl Table {
                     }
                     let current = state
                         .read(cx)
-                        .selected
-                        .as_ref()
+                        .selection(&controlled)
                         .and_then(|key| keys.iter().position(|row| row == key));
                     let last = keys.len() - 1;
                     let next = match event.keystroke.key.as_str() {
@@ -541,7 +608,14 @@ impl Table {
                         _ => return,
                     };
                     reveal_row(&scroll, next, header_height);
-                    State::select(&state, &keys[next], self.on_select.as_ref(), window, cx);
+                    State::select(
+                        &state,
+                        &controlled,
+                        &keys[next],
+                        self.on_select.as_ref(),
+                        window,
+                        cx,
+                    );
                     window.refresh();
                     cx.stop_propagation();
                 });
@@ -606,22 +680,29 @@ struct Panes {
     scroll: ScrollHandle,
     header_height: Pixels,
     sticky_width: Pixels,
+    overflow: Pixels,
+    reveal_at_end: Pixels,
+    border: gpui::Hsla,
 }
 
 impl Panes {
-    fn column(&self, child: impl IntoElement, index: usize) -> AnyElement {
+    fn column(&self, child: gpui::Stateful<gpui::Div>, index: usize) -> AnyElement {
         if self.sticky_width == px(0.0) {
             return child.into_any_element();
         }
-        self.place(
-            child,
-            if index == 0 {
-                Region::First
-            } else {
-                Region::Rest
-            },
-        )
-        .into_any_element()
+        if index == 0 {
+            let divider = div()
+                .absolute()
+                .right_0()
+                .top_0()
+                .bottom_0()
+                .w(px(1.0))
+                .bg(self.border);
+            self.place(child.relative().child(divider), Region::First)
+                .into_any_element()
+        } else {
+            self.place(child, Region::Rest).into_any_element()
+        }
     }
 
     fn place(&self, child: impl IntoElement, region: Region) -> Pane {
@@ -684,16 +765,23 @@ impl Element for Pane {
         let scroll = self.panes.scroll.offset();
         let viewport = self.panes.scroll.bounds();
         let zero = px(0.0);
+        // 末尾の余白に入ったら右端を表示領域に止め、最終列に重なる固定列だけを左へ送る。
+        let tail = (-scroll.x - self.panes.overflow).clamp(zero, self.panes.sticky_width);
+        let retreat = if self.panes.sticky_width > zero {
+            self.panes.reveal_at_end * (f32::from(tail) / f32::from(self.panes.sticky_width))
+        } else {
+            zero
+        };
         let mut origin = viewport.origin;
         let (dx, dy) = match self.region {
-            Region::Header => (zero, -scroll.y),
+            Region::Header => (tail, -scroll.y),
             Region::Body => {
                 origin.y += self.panes.header_height;
-                (zero, zero)
+                (tail, zero)
             }
-            Region::First => (-scroll.x, zero),
+            Region::First => (-scroll.x - tail - retreat, zero),
             Region::Rest => {
-                origin.x += self.panes.sticky_width;
+                origin.x += self.panes.sticky_width - retreat;
                 (zero, zero)
             }
             Region::Empty => {
