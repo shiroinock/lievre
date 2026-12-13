@@ -46,6 +46,7 @@ pub enum Page {
     ProseLong,
     Thread,
     Composer,
+    Table,
 }
 
 /// The file the code page shows (`--file`); the 9000-line sample when not given.
@@ -65,6 +66,7 @@ impl Page {
             Page::ProseLong => "prose-long",
             Page::Thread => "thread",
             Page::Composer => "composer",
+            Page::Table => "table",
         }
     }
     pub fn size(&self) -> (f32, f32) {
@@ -76,6 +78,7 @@ impl Page {
             Page::Prose | Page::ProseLong => (800.0, 680.0),
             Page::Thread => (1200.0, 860.0),
             Page::Composer => (1000.0, 920.0),
+            Page::Table => (1100.0, 920.0),
         }
     }
 }
@@ -336,6 +339,7 @@ impl Gallery {
                 gallery.thread_reply = Some(reply);
             }
             Page::Composer => gallery.open_composers(window, cx),
+            Page::Table => {}
         }
         gallery
     }
@@ -1465,6 +1469,7 @@ impl Render for Gallery {
             Page::Prose | Page::ProseLong => self.prose_page(cx).into_any_element(),
             Page::Thread => self.thread_page(cx).into_any_element(),
             Page::Composer => self.composer_page(cx).into_any_element(),
+            Page::Table => crate::table_sample::page().into_any_element(),
         };
         div()
             .size_full()

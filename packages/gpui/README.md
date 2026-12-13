@@ -109,6 +109,7 @@ nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {}; python3
 - `--page components|popover|diff|code|unified|split|prose|prose-long|thread|composer`：見本のページ。`components` には下の帯、`popover` には Markdown を表示する浮き出しがある。`diff` は短い差分を1列と左右で並べる。`code` は CodeView で、9000 行の `.ts` を描く。`unified` と `split` は左の帯のファイルの行と、その `.ts` の 9120 行の差分を色分けしたもので、`unified` は UnifiedDiff、`split` は SplitDiff で開く（どちらのページも 1列｜左右で切り替えられる）。`prose` は Markdown の本文と範囲の印、`prose-long` は数千段落の長い本文を表示する。`thread` はコメントのスレッドを状態ごとに並べ、返事の欄を付けた見本も表示する。`composer` はコメントを書く欄を状態ごとに表示する。`--capture <dir> --page composer` でこのページだけを書き出せる。
 - `--file <path>`：`code` のページで描くファイル。色分けは拡張子で決める（`.ts`・`.tsx`・`.js`・`.rb` など）。
 - `--measure`：最初の絵までの時間とメモリ（RSS）を出して閉じる。
+- `--page table`：見出しと先頭列を固定した検査結果の表、コンパクトな表、空の表を表示する。`--theme ink` で Ink、`--capture <dir> --page table` で Paper と Ink の画像を確認できる。
 
 ## 色分けの文法
 
@@ -198,6 +199,41 @@ let reply = cx.new(|cx| {
 「やめる」と Escape は `request_cancel(window, cx)` と同じ操作です。本文があれば `DiscardRequested` を出し、操作の行を「書き続ける」と「破棄する」に切り替えます。書き足すか、もう一度 Escape を押すと確認が閉じます。空の欄を閉じたときと「破棄する」を押したときに `Cancel` を出します。
 
 確定済みの本文を編集すると、300 ms 入力が止まったときか、通知前の最初の編集から 2 秒たったときに `Changed { text }` を出します。復元時には出しません。呼び出し側でこれを保存し、送信の成功や `Cancel` に合わせて保存済みの下書きを消せます。
+
+## 表
+
+`Table` は、列に渡した順でセルを並べます。見出しは縦にスクロールしても残り、先頭列に `sticky()` を付けると横にスクロールしても左に残ります。先頭列が表示領域を覆う狭さでは、固定を外して全列をスクロールできるようにします。
+右端の列が固定列の隣に収まらないときは、右端までスクロールすると固定列が必要な幅だけ左へ退きます。
+`height` を省略した表は固定高で、行と列があれば320px、空なら120pxです。
+
+```rust
+use gpui::px;
+use lievre_gpui::ui::Table;
+use lievre_gpui::ui::button::Tone;
+use lievre_gpui::ui::table::{Align, Cell, Column, Row, Width};
+
+let table = Table::new("checks")
+    .height(px(240.0))
+    .column(Column::new("rule").label("ルール").min_width(160.0).sticky())
+    .column(Column::new("result").label("判定").width(Width::Fixed(100.0)))
+    .column(Column::new("count").label("件数").align(Align::Right))
+    .row(
+        Row::new("name")
+            .cell(Cell::text("対象を明記する"))
+            .cell(Cell::badge("○", Tone::Success))
+            .cell(Cell::number(4)),
+    )
+    .selectable(true)
+    .on_select(|key, _, _| println!("{key}"))
+    .empty_message("検査結果がありません");
+```
+
+`Width::Fixed` は余白を含めた幅を指定します。`Width::Auto` と `Width::Flex` は `min_width` を確保してから、空いた幅を重みに応じて分けます。最小幅の合計が表示幅を超えたときは横にスクロールします。文字は列の幅で折り返し、`Cell::mono` は等幅、`Cell::empty` は「—」を表示します。`Cell::element` には任意の要素を置けます。
+
+選択を有効にすると、クリックと上下キーで選んだ行のキーを `on_select` に渡します。選択した行を Enter で開く処理は `Row::on_click` に渡します。クリックでも同じ処理が動きます。行と列にはそれぞれ一意なキーを渡します。表の密度はテーマから読み、`density(tokens::COMPACT)` で表だけ変えられます。
+`selected(Some(key))` か `selected(None)` を渡すと、呼び出し側で選択を持ち、`on_select` で受け取ったキーを次の描画に渡します。上下キーを続けて押したときは、最後に通知した行を基準に移動します。表に表示されていた選択行が消えたら、`on_selection_lost` で持っている選択を消します。
+ほかの選択部品と同じく `on_select` は選んだ項目だけを渡すため、選択行が消えた通知には `on_selection_lost` を使います。
+`Cell::element` の中をクリックすると、その要素を操作できます。`Cell::element` の中の操作要素は、スクロールで隠れていても Tab が止まりうることに注意してください。
 
 ## 下の帯と hover
 
