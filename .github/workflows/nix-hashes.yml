@@ -13,10 +13,10 @@ permissions: {}
 
 jobs:
   hashes:
-    uses: shiroinock/workflows/.github/workflows/nix-hashes.yml@8383d2b47ca51e2f6500e01a40d1245bb3f38047
+    uses: shiroinock/workflows/.github/workflows/nix-hashes.yml@cfbe1dfe917decca46bbbf732d24ad4f1e68bf54
     permissions:
       contents: read
     with:
       # Only the pnpm deps: fetching them is enough to compare the hash, and quicker than the build.
       installables: .#default.pnpmDeps
-      workflows_ref: 8383d2b47ca51e2f6500e01a40d1245bb3f38047
+      workflows_ref: cfbe1dfe917decca46bbbf732d24ad4f1e68bf54
